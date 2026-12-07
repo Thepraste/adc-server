@@ -1,0 +1,8 @@
+{
+  "name": "ADC website remix 3",
+  "description": "The website for the african diaspora channels",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
