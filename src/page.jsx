@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { AdcNav } from './components/AdcNav';
 import { HeroBanner } from './components/HeroBanner';
 import { VideoRow } from './components/VideoRow';
@@ -13,7 +13,12 @@ import { RadioRow } from './components/RadioRow';
 import { RadioPlayer } from './components/RadioPlayer';
 import { ShowDetailView } from './components/ShowDetailView';
 import { RADIO_STATIONS } from './data/radioData';
-import { useRouter, slugifyCategory, findShowByIdOrSlug } from './utils/router';
+import {
+  useRouter,
+  slugifyCategory,
+  findShowByIdOrSlug,
+  findRadioStationByIdOrSlug,
+} from './utils/router';
 
 // Curated data with fallback default values
 import {
@@ -43,14 +48,18 @@ const TAB_PATH_MAP = {
 
 export default function AdcStreamingPage() {
   const store = useContentStore();
-  const heroShows = store.heroShows || initialHeroShows;
-  const onNowShows = store.onNowShows || initialOnNowShows;
-  const tvShows = store.tvShows || initialTvShows;
-  const podcasts = store.podcasts || initialPodcasts;
-  const comedyShows = store.comedyShows || initialComedyShows;
-  const upcomingEventsShows = store.upcomingEventsShows || initialUpcomingEventsShows;
-  const upcomingCrackUpComedyShows = store.upcomingCrackUpComedyShows || initialUpcomingCrackUpComedyShows;
-  const allShows = store.allShows || initialAllShows;
+  const heroShows = (store.heroShows || initialHeroShows).filter((item) => item && item.isActive !== false);
+  const onNowShows = (store.onNowShows || initialOnNowShows).filter((item) => item && item.isActive !== false);
+  const tvShows = (store.tvShows || initialTvShows).filter((item) => item && item.isActive !== false);
+  const podcasts = (store.podcasts || initialPodcasts).filter((item) => item && item.isActive !== false);
+  const comedyShows = (store.comedyShows || initialComedyShows).filter((item) => item && item.isActive !== false);
+  const upcomingEventsShows = (store.upcomingEventsShows || initialUpcomingEventsShows).filter(
+    (item) => item && item.isActive !== false
+  );
+  const upcomingCrackUpComedyShows = (store.upcomingCrackUpComedyShows || initialUpcomingCrackUpComedyShows).filter(
+    (item) => item && item.isActive !== false
+  );
+  const allShows = (store.allShows || initialAllShows).filter((item) => item && item.isActive !== false);
 
   const { route, navigate } = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
@@ -64,6 +73,13 @@ export default function AdcStreamingPage() {
   );
   const [previousPageName, setPreviousPageName] = useState('Home');
 
+  // Persistent Radio Player State
+  const [radioStation, setRadioStation] = useState(null);
+  const [isRadioPlaying, setIsRadioPlaying] = useState(false);
+  const [isRadioMinimized, setIsRadioMinimized] = useState(false);
+  const previousRadioPathRef = useRef(route?.stationId ? '/radio' : (route?.path || '/'));
+  const handledStationRouteRef = useRef(null);
+
   // Hydrate live catalog, schedules, events, and site info from Supabase on boot (if configured)
   useEffect(() => {
     hydrateFromSupabaseOnBoot();
@@ -72,6 +88,48 @@ export default function AdcStreamingPage() {
   // Sync route changes (URL direct load, link click, browser back/forward)
   useEffect(() => {
     if (!route) return;
+
+    // Direct Live TV channel route (/live-tv/:channelId or /tv/:channelId)
+    if (route.channelId) {
+      handledStationRouteRef.current = null;
+      setSelectedShowDetail(null);
+      setSelectedCategoryView(null);
+      setActiveTab('Live TV');
+      return;
+    }
+
+    // Direct Radio station route (/radio/:stationId) -> opens full Radio Player with Ads
+    if (route.stationId) {
+      const station = findRadioStationByIdOrSlug(route.stationId);
+      if (station) {
+        const routeKey = `${route.path}::${station.id}`;
+        if (handledStationRouteRef.current !== routeKey) {
+          handledStationRouteRef.current = routeKey;
+          // If accessed directly via URL (not navigated from another in-app page), pressing X returns to /radio
+          if (!previousRadioPathRef.current || /^\/radio\/[^/]+/i.test(previousRadioPathRef.current)) {
+            previousRadioPathRef.current = '/radio';
+          }
+          if (typeof document !== 'undefined') {
+            document.querySelectorAll('video').forEach((v) => {
+              try {
+                v.pause();
+              } catch (_) {}
+            });
+          }
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('adc-stop-video-playback'));
+          }
+          setIsModalOpen(false);
+          setSelectedShow(null);
+          setRadioStation(station);
+          setIsRadioPlaying(true);
+          setIsRadioMinimized(false);
+        }
+        return;
+      }
+    }
+
+    handledStationRouteRef.current = null;
 
     if (route.showId) {
       const show = findShowByIdOrSlug(route.showId);
@@ -102,11 +160,7 @@ export default function AdcStreamingPage() {
     if (route.tab) {
       setActiveTab(route.tab);
     }
-  }, [route, allShows]);
-
-  // Persistent Radio Player State
-  const [radioStation, setRadioStation] = useState(null);
-  const [isRadioPlaying, setIsRadioPlaying] = useState(false);
+  }, [route, allShows, store.radioStations]);
 
   const showToast = useCallback((message) => {
     setToastMessage(message);
@@ -267,18 +321,52 @@ export default function AdcStreamingPage() {
   };
 
   // Radio Station Handlers:
-  // - When radio is clicked, let radio station play
-  // - If a TV channel or show was playing or was played previously, stop them immediately!
-  // - Radio can play in the background too while browsing tabs!
+  // - When any radio station is clicked, stop videos and open the full Radio Player with Sponsor Ads
+  // - Pressing X on the full player minimizes it (keeps audio playing + bottom controls) and returns to the previous page
   const handlePlayStation = (station) => {
     if (!station) return;
-    // 1. Stop all TV channels, show videos, and modals
+    // 1. Capture the current non-station page so pressing X returns the user right back there
+    if (typeof window !== 'undefined') {
+      const currentFull = `${window.location.pathname || '/'}${window.location.search || ''}`;
+      if (!/^\/radio\/[^/]+/i.test(currentFull)) {
+        previousRadioPathRef.current = currentFull || '/';
+      }
+    }
+
+    // 2. Stop all TV channels, show videos, and modals
     stopVideoAndTvPlayback();
 
-    // 2. Start radio playback
+    // 3. Start radio playback & open full player with ads
+    const stationPath = `/radio/${encodeURIComponent(station.id)}`;
+    handledStationRouteRef.current = `${stationPath}::${station.id}`;
     setRadioStation(station);
     setIsRadioPlaying(true);
+    setIsRadioMinimized(false);
+    navigate(stationPath);
     showToast(`Streaming ${station.name} (${station.frequency})`);
+  };
+
+  const handleMinimizeRadioStage = () => {
+    setIsRadioMinimized(true);
+    if (typeof window !== 'undefined' && /^\/radio\/[^/]+/i.test(window.location.pathname || '')) {
+      const returnTarget = previousRadioPathRef.current || '/';
+      navigate(returnTarget);
+    }
+  };
+
+  const handleExpandRadioStage = () => {
+    if (typeof window !== 'undefined') {
+      const currentFull = `${window.location.pathname || '/'}${window.location.search || ''}`;
+      if (!/^\/radio\/[^/]+/i.test(currentFull)) {
+        previousRadioPathRef.current = currentFull || '/';
+      }
+    }
+    setIsRadioMinimized(false);
+    if (radioStation?.id) {
+      const stationPath = `/radio/${encodeURIComponent(radioStation.id)}`;
+      handledStationRouteRef.current = `${stationPath}::${radioStation.id}`;
+      navigate(stationPath);
+    }
   };
 
   const handleToggleRadioPlay = () => {
@@ -295,6 +383,11 @@ export default function AdcStreamingPage() {
   const handleCloseRadio = () => {
     setIsRadioPlaying(false);
     setRadioStation(null);
+    setIsRadioMinimized(false);
+    handledStationRouteRef.current = null;
+    if (typeof window !== 'undefined' && /^\/radio\/[^/]+/i.test(window.location.pathname || '')) {
+      navigate(previousRadioPathRef.current || '/');
+    }
   };
 
   // Helper search filter
@@ -348,6 +441,8 @@ export default function AdcStreamingPage() {
 
     return allShows.filter(
       (s) =>
+        s &&
+        s.isActive !== false &&
         s.category &&
         s.category.toLowerCase().includes(selectedCategoryView.toLowerCase())
     );
@@ -496,6 +591,14 @@ export default function AdcStreamingPage() {
             onShowToast={showToast}
             onStopRadio={stopRadioPlayback}
             isRadioPlaying={isRadioPlaying}
+            initialChannelId={route?.channelId || null}
+            onChannelRouteChange={(channel) => {
+              if (channel?.id) {
+                navigate(`/live-tv/${encodeURIComponent(channel.id)}`);
+              } else if (route?.channelId) {
+                navigate('/live-tv');
+              }
+            }}
           />
         ) : activeTab === 'Radio' ? (
           /* Radio Stations View */
@@ -606,9 +709,14 @@ export default function AdcStreamingPage() {
       <RadioPlayer
         station={radioStation}
         isPlaying={isRadioPlaying}
+        isMinimized={isRadioMinimized}
+        onMinimizeStage={handleMinimizeRadioStage}
+        onExpandStage={handleExpandRadioStage}
+        onPauseFromAutoplay={() => setIsRadioPlaying(false)}
         onTogglePlay={handleToggleRadioPlay}
         onClose={handleCloseRadio}
         onSelectStation={handlePlayStation}
+        onShowToast={showToast}
       />
 
       {/* Show Details / Playback Modal */}

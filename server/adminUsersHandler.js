@@ -124,7 +124,7 @@ async function authenticateCaller(req, config) {
 
   const { data: callerAdmin, error: adminErr } = await serviceClient
     .from('adc_admins')
-    .select('user_id, email, role')
+    .select('*')
     .eq('user_id', callerUser.id)
     .maybeSingle();
 
@@ -157,7 +157,7 @@ export async function handleAdminUsersRequest(req, res) {
     if (method === 'GET') {
       const [{ data: adminRows, error: listErr }, { data: authUsersData, error: authListErr }] =
         await Promise.all([
-          serviceClient.from('adc_admins').select('user_id, email, role, created_at').order('created_at', { ascending: true }),
+          serviceClient.from('adc_admins').select('*'),
           serviceClient.auth.admin.listUsers({ page: 1, perPage: 200 }),
         ]);
 
@@ -172,18 +172,23 @@ export async function handleAdminUsersRequest(req, res) {
         });
       }
 
-      const admins = (adminRows || []).map((row) => {
-        const authUser = authById.get(row.user_id);
-        return {
-          userId: row.user_id,
-          email: row.email || authUser?.email || '',
-          role: row.role || 'admin',
-          createdAt: row.created_at || authUser?.created_at || null,
-          lastSignInAt: authUser?.last_sign_in_at || null,
-          confirmed: Boolean(authUser?.email_confirmed_at),
-          isCurrentUser: row.user_id === callerUser.id,
-        };
-      });
+      const admins = (adminRows || [])
+        .map((row) => {
+          const authUser = authById.get(row.user_id);
+          return {
+            userId: row.user_id,
+            email: row.email || authUser?.email || '',
+            role: row.role || 'admin',
+            createdAt: row.created_at || authUser?.created_at || null,
+            lastSignInAt: authUser?.last_sign_in_at || null,
+            confirmed: Boolean(authUser?.email_confirmed_at),
+            isCurrentUser: row.user_id === callerUser.id,
+          };
+        })
+        .sort(
+          (a, b) =>
+            new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()
+        );
 
       return sendJson(res, 200, {
         ok: true,
@@ -257,7 +262,7 @@ export async function handleAdminUsersRequest(req, res) {
         return sendJson(res, 500, { ok: false, message: 'Failed to resolve created account identifier.' });
       }
 
-      const { error: insertErr } = await serviceClient.from('adc_admins').upsert(
+      let { error: insertErr } = await serviceClient.from('adc_admins').upsert(
         {
           user_id: targetUserId,
           email,
@@ -265,6 +270,17 @@ export async function handleAdminUsersRequest(req, res) {
         },
         { onConflict: 'user_id' }
       );
+
+      if (insertErr && (insertErr.code === 'PGRST204' || String(insertErr.message || '').includes('email'))) {
+        const retry = await serviceClient.from('adc_admins').upsert(
+          {
+            user_id: targetUserId,
+            role,
+          },
+          { onConflict: 'user_id' }
+        );
+        insertErr = retry.error;
+      }
 
       if (insertErr) {
         return sendJson(res, 500, { ok: false, message: 'User created, but failed to assign administrator role.' });
@@ -300,7 +316,7 @@ export async function handleAdminUsersRequest(req, res) {
 
       const { data: targetAdmin, error: fetchErr } = await serviceClient
         .from('adc_admins')
-        .select('user_id, email, role')
+        .select('*')
         .eq('user_id', userId)
         .maybeSingle();
 
@@ -364,7 +380,7 @@ export async function handleAdminUsersRequest(req, res) {
 
       const { data: targetAdmin, error: fetchErr } = await serviceClient
         .from('adc_admins')
-        .select('user_id, email, role')
+        .select('*')
         .eq('user_id', userId)
         .maybeSingle();
 

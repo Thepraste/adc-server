@@ -37,43 +37,182 @@ export const SYNC_EVENT_NAME = 'adc_sync_status';
 
 let hasBootHydrated = false;
 
+export const SHOW_CATEGORIES = [
+  'TV Shows',
+  'Popular TV Shows',
+  'Podcasts & Talk Shows',
+  'Podcasts',
+  'Comedy',
+  'Upcoming Events',
+  'Upcoming Crack Up Comedy',
+];
+
+export const LIVE_CHANNEL_ON_NOW_ID_MAP = {
+  'carnival-calabar-tv': 'on-now-cctv',
+  'leased-channel': 'on-now-leased-channel',
+  'crbc': 'on-now-crbc',
+  'channels-tv': 'on-now-channels-tv',
+  'arise-news': 'on-now-arise-news',
+  'tvc-news': 'on-now-tvc-news',
+  'silverbird-tv': 'on-now-silverbird',
+  'wazobia-max': 'on-now-wazobia',
+  'news-central': 'on-now-news-central',
+  'trust-tv': 'on-now-trust-tv',
+};
+
+const ON_NOW_TO_CHANNEL_ID_MAP = Object.fromEntries(
+  Object.entries(LIVE_CHANNEL_ON_NOW_ID_MAP).map(([chId, onNowId]) => [onNowId, chId])
+);
+
+function isLiveChannelShowItem(item) {
+  if (!item) return false;
+  const cat = (item.category || '').toLowerCase();
+  const idLower = (item.id || '').toLowerCase();
+  return Boolean(item.isChannel || cat === 'live tv' || idLower.startsWith('on-now-'));
+}
+
+export function deriveOnNowShowsFromLiveChannels(liveChannels = [], existingOnNow = defaultOnNowShows) {
+  const safeChannels = Array.isArray(liveChannels) ? liveChannels : [];
+  const basePool = [
+    ...(Array.isArray(existingOnNow) ? existingOnNow : []),
+    ...defaultOnNowShows,
+  ];
+
+  return safeChannels.map((ch) => {
+    const mappedOnNowId = LIVE_CHANNEL_ON_NOW_ID_MAP[ch.id] || `on-now-${ch.id}`;
+    const matchedBase =
+      basePool.find((o) => o.id === ch.id) ||
+      basePool.find((o) => o.id === mappedOnNowId) ||
+      basePool.find((o) => o.channelId === ch.id) ||
+      basePool.find(
+        (o) =>
+          ON_NOW_TO_CHANNEL_ID_MAP[o.id] === ch.id ||
+          (o.channelName && ch.name && o.channelName.toLowerCase() === ch.name.toLowerCase())
+      ) ||
+      {};
+
+    const ytId = extractYouTubeId(ch.videoId || ch.youtubeId || '');
+    const logo = sanitizeMediaUrl(ch.logoImg || ch.image || matchedBase.logoImg || matchedBase.image || '') || '/images/channels/channelstv.png';
+    const name = (ch.name || ch.channelName || matchedBase.title || 'Live Channel').trim();
+    const safeStreamUrl = sanitizeMediaUrl(ch.streamUrl || '', false);
+
+    return {
+      ...matchedBase,
+      id: mappedOnNowId,
+      channelId: ch.id,
+      title: name,
+      channelName: name,
+      category: 'Live TV',
+      contentType: 'tv',
+      isChannel: true,
+      isLive: true,
+      isActive: ch.isActive !== false,
+      duration: 'LIVE NOW',
+      rating: ch.rating || matchedBase.rating || 'PG',
+      matchScore: ch.matchScore || matchedBase.matchScore || 98,
+      year: ch.year || matchedBase.year || 2026,
+      genres: Array.isArray(matchedBase.genres) && matchedBase.genres.length > 0
+        ? matchedBase.genres
+        : ['Live TV', ch.country || 'Nigeria', '24/7 Broadcast'],
+      youtubeId: ytId,
+      youtubeUrl: ytId ? `https://www.youtube.com/watch?v=${ytId}` : '',
+      liveUrl: ytId ? `https://www.youtube.com/live/${ytId}` : '',
+      streamUrl: safeStreamUrl,
+      fallbackEmbed: sanitizeMediaUrl(ch.fallbackEmbed || matchedBase.fallbackEmbed || '', false),
+      image: logo,
+      backdrop: logo,
+      logoImg: logo,
+      officialUrl: sanitizeMediaUrl(ch.officialUrl || matchedBase.officialUrl || '', false),
+      description: ch.description || matchedBase.description || `${name} 24/7 Live Broadcast`,
+    };
+  });
+}
+
+function applyItemPlacement(list, item, idKey, placement = 'keep', existingIndex = -1) {
+  const clean = [...list];
+  if (existingIndex >= 0 && placement === 'keep') {
+    clean[existingIndex] = item;
+    return clean;
+  }
+
+  const filtered = clean.filter((entry) => entry?.[idKey] !== item?.[idKey]);
+
+  if (placement === 'top') {
+    return [item, ...filtered];
+  }
+  if (placement === 'bottom') {
+    return [...filtered, item];
+  }
+  if (typeof placement === 'string' && placement.startsWith('before:')) {
+    const targetId = placement.slice('before:'.length);
+    const idx = filtered.findIndex((entry) => entry?.[idKey] === targetId);
+    if (idx >= 0) {
+      filtered.splice(idx, 0, item);
+      return filtered;
+    }
+  }
+  if (typeof placement === 'string' && placement.startsWith('after:')) {
+    const targetId = placement.slice('after:'.length);
+    const idx = filtered.findIndex((entry) => entry?.[idKey] === targetId);
+    if (idx >= 0) {
+      filtered.splice(idx + 1, 0, item);
+      return filtered;
+    }
+  }
+
+  if (existingIndex >= 0) {
+    const clamped = Math.min(existingIndex, filtered.length);
+    filtered.splice(clamped, 0, item);
+    return filtered;
+  }
+
+  return [item, ...filtered];
+}
+
 function categorizeShows(allShowsList) {
   const safeList = Array.isArray(allShowsList) ? allShowsList : [];
+  const activeShows = safeList.filter(
+    (s) => s && s.isActive !== false && !isLiveChannelShowItem(s)
+  );
   return {
-    tvShows: safeList.filter(
-      (s) =>
-        !s.category?.toLowerCase().includes('comedy') &&
-        !s.category?.toLowerCase().includes('event') &&
-        !s.isChannel
-    ),
-    podcasts: safeList.filter(
-      (s) =>
-        s.category?.toLowerCase().includes('podcast') ||
-        s.category?.toLowerCase().includes('talk')
-    ),
-    comedyShows: safeList.filter((s) => s.category?.toLowerCase().includes('comedy')),
-    upcomingEventsShows: safeList.filter((s) => s.category?.toLowerCase().includes('event')),
+    tvShows: activeShows.filter((s) => {
+      const cat = (s.category || '').toLowerCase();
+      return (
+        !cat.includes('comedy') &&
+        !cat.includes('event') &&
+        !cat.includes('podcast') &&
+        !cat.includes('talk')
+      );
+    }),
+    podcasts: activeShows.filter((s) => {
+      const cat = (s.category || '').toLowerCase();
+      return cat.includes('podcast') || cat.includes('talk');
+    }),
+    comedyShows: activeShows.filter((s) => (s.category || '').toLowerCase().includes('comedy')),
+    upcomingEventsShows: activeShows.filter((s) => (s.category || '').toLowerCase().includes('event')),
   };
 }
 
 // Helper to build initial seed state
 function getInitialSeedData() {
+  const liveChannels = DEFAULT_LIVE_CHANNELS.map((c) => ({ ...c, isActive: c.isActive !== false }));
+  const allShows = defaultAllShows.map((s) => ({ ...s, isActive: s.isActive !== false }));
   return {
-    heroShows: defaultHeroShows,
-    onNowShows: defaultOnNowShows,
+    heroShows: defaultHeroShows.map((h) => ({ ...h, isActive: h.isActive !== false })),
+    onNowShows: deriveOnNowShowsFromLiveChannels(liveChannels, defaultOnNowShows),
     tvShows: defaultTvShows,
     podcasts: defaultPodcasts,
     comedyShows: defaultComedyShows,
     upcomingEventsShows: defaultUpcomingEventsShows,
     upcomingCrackUpComedyShows: defaultUpcomingCrackUpComedyShows,
-    allShows: defaultAllShows,
+    allShows,
     episodes: defaultEpisodes,
-    liveChannels: DEFAULT_LIVE_CHANNELS,
+    liveChannels,
     programSchedules: CHANNEL_24H_SCHEDULES,
-    radioStations: defaultRadioStations,
-    radioAds: defaultRadioAds,
-    events: DEFAULT_UPCOMING_EVENTS,
-    eventSlides: DEFAULT_EVENT_SLIDES,
+    radioStations: defaultRadioStations.map((r) => ({ ...r, isLive: r.isLive !== false, isActive: r.isActive !== false })),
+    radioAds: defaultRadioAds.map((a) => ({ ...a, isActive: a.isActive !== false })),
+    events: DEFAULT_UPCOMING_EVENTS.map((e) => ({ ...e, isActive: e.isActive !== false })),
+    eventSlides: DEFAULT_EVENT_SLIDES.map((s) => ({ ...s, isActive: s.isActive !== false })),
     siteSettings: DEFAULT_SITE_SETTINGS,
     auditLogs: [],
     lastUpdated: new Date().toISOString(),
@@ -95,17 +234,29 @@ export function getContentStore() {
     if (raw) {
       const parsed = JSON.parse(raw);
       const seed = getInitialSeedData();
+      const liveChannels =
+        Array.isArray(parsed.liveChannels) && parsed.liveChannels.length > 0
+          ? parsed.liveChannels
+          : seed.liveChannels;
+      const allShows =
+        Array.isArray(parsed.allShows) && parsed.allShows.length > 0
+          ? parsed.allShows
+          : seed.allShows;
+      const cats = categorizeShows(allShows);
       cachedStore = {
         heroShows: Array.isArray(parsed.heroShows) && parsed.heroShows.length > 0 ? parsed.heroShows : seed.heroShows,
-        onNowShows: Array.isArray(parsed.onNowShows) && parsed.onNowShows.length > 0 ? parsed.onNowShows : seed.onNowShows,
-        tvShows: Array.isArray(parsed.tvShows) ? parsed.tvShows : seed.tvShows,
-        podcasts: Array.isArray(parsed.podcasts) ? parsed.podcasts : seed.podcasts,
-        comedyShows: Array.isArray(parsed.comedyShows) ? parsed.comedyShows : seed.comedyShows,
-        upcomingEventsShows: Array.isArray(parsed.upcomingEventsShows) ? parsed.upcomingEventsShows : seed.upcomingEventsShows,
-        upcomingCrackUpComedyShows: Array.isArray(parsed.upcomingCrackUpComedyShows) ? parsed.upcomingCrackUpComedyShows : seed.upcomingCrackUpComedyShows,
-        allShows: Array.isArray(parsed.allShows) && parsed.allShows.length > 0 ? parsed.allShows : seed.allShows,
+        onNowShows: deriveOnNowShowsFromLiveChannels(
+          liveChannels,
+          Array.isArray(parsed.onNowShows) ? parsed.onNowShows : seed.onNowShows
+        ),
+        tvShows: cats.tvShows,
+        podcasts: cats.podcasts,
+        comedyShows: cats.comedyShows,
+        upcomingEventsShows: cats.upcomingEventsShows,
+        upcomingCrackUpComedyShows: cats.upcomingEventsShows,
+        allShows,
         episodes: parsed.episodes && typeof parsed.episodes === 'object' ? { ...seed.episodes, ...parsed.episodes } : seed.episodes,
-        liveChannels: Array.isArray(parsed.liveChannels) && parsed.liveChannels.length > 0 ? parsed.liveChannels : seed.liveChannels,
+        liveChannels,
         programSchedules:
           parsed.programSchedules && typeof parsed.programSchedules === 'object'
             ? { ...seed.programSchedules, ...parsed.programSchedules }
@@ -271,7 +422,7 @@ export async function pushToSupabase(store = getContentStore()) {
         youtube_id: s.youtubeId || '',
         video_url: s.videoUrl || '',
         display_order: idx,
-        is_published: true,
+        is_published: s.isActive !== false,
       }));
       const { error } = await supabase.from('adc_shows').upsert(showsRows, { onConflict: 'id' });
       if (error) throw new Error(formatSupabaseWriteError(error, 'adc_shows'));
@@ -323,7 +474,7 @@ export async function pushToSupabase(store = getContentStore()) {
         rating: h.rating || '13+',
         match_score: parseInt(h.matchScore, 10) || 98,
         display_order: idx,
-        is_active: true,
+        is_active: h.isActive !== false,
       }));
       const { error } = await supabase.from('adc_hero_shows').upsert(heroRows, { onConflict: 'id' });
       if (error) throw new Error(formatSupabaseWriteError(error, 'adc_hero_shows'));
@@ -403,7 +554,7 @@ export async function pushToSupabase(store = getContentStore()) {
         description: r.description || '',
         bitrate: r.bitrate || '128 kbps',
         genre: r.genre || '',
-        is_live: r.isLive !== false,
+        is_live: r.isLive !== false && r.isActive !== false,
         display_order: idx,
       }));
       const { error } = await supabase.from('adc_radio_stations').upsert(radioRows, { onConflict: 'id' });
@@ -452,10 +603,26 @@ export async function pushToSupabase(store = getContentStore()) {
       if (error) throw new Error(formatSupabaseWriteError(error, 'adc_event_slides'));
     }
 
-    // 9. Site Settings & Radio Sponsor Ads
+    // 9. Site Settings, Radio Sponsor Ads & Catalog Visibility (Disabled IDs for tables without is_active)
+    const disabledEpisodes = [];
+    Object.values(store.episodes || {}).forEach((list) => {
+      if (Array.isArray(list)) {
+        list.forEach((ep) => {
+          if (ep?.isActive === false && ep.id) disabledEpisodes.push(String(ep.id));
+        });
+      }
+    });
+    const catalogVisibility = {
+      disabledEpisodes,
+      disabledEvents: (store.events || []).filter((e) => e?.isActive === false).map((e) => String(e.id)),
+      disabledEventSlides: (store.eventSlides || []).filter((s) => s?.isActive === false).map((s) => String(s.id)),
+      disabledRadioAds: (store.radioAds || []).filter((a) => a?.isActive === false).map((a) => String(a.id)),
+    };
+
     const settingsPayload = [
       { key: 'site_settings', value: store.siteSettings || DEFAULT_SITE_SETTINGS },
       { key: 'radio_ads', value: store.radioAds || defaultRadioAds },
+      { key: 'catalog_visibility', value: catalogVisibility },
     ];
     const { error: settingsErr } = await supabase.from('adc_site_settings').upsert(settingsPayload, { onConflict: 'key' });
     if (settingsErr) throw new Error(formatSupabaseWriteError(settingsErr, 'adc_site_settings'));
@@ -507,7 +674,11 @@ export async function fetchFromSupabase({ silent = false } = {}) {
       settingsRes,
     ] = await Promise.all([
       supabase.from('adc_shows').select('*').order('display_order', { ascending: true }),
-      supabase.from('adc_episodes').select('*').order('episode_number', { ascending: false }),
+      supabase
+        .from('adc_episodes')
+        .select('*')
+        .order('display_order', { ascending: true })
+        .order('episode_number', { ascending: false }),
       supabase.from('adc_hero_shows').select('*').order('display_order', { ascending: true }),
       supabase.from('adc_live_channels').select('*').order('display_order', { ascending: true }),
       supabase.from('adc_program_schedules').select('*').order('start_minutes', { ascending: true }),
@@ -552,6 +723,40 @@ export async function fetchFromSupabase({ silent = false } = {}) {
     const updated = { ...current };
     let recordsLoaded = 0;
 
+    // Parse settings & visibility flags first so they can hydrate episodes/events/slides/ads cleanly
+    const visibility = {
+      disabledEpisodes: new Set(),
+      disabledEvents: new Set(),
+      disabledEventSlides: new Set(),
+      disabledRadioAds: new Set(),
+    };
+    if (settingsRes.data && settingsRes.data.length > 0) {
+      settingsRes.data.forEach((row) => {
+        if (row.key === 'site_settings' && row.value && typeof row.value === 'object') {
+          updated.siteSettings = { ...DEFAULT_SITE_SETTINGS, ...row.value };
+        }
+        if (row.key === 'radio_ads' && Array.isArray(row.value)) {
+          updated.radioAds = row.value.map((ad) => ({
+            ...ad,
+            isActive: ad?.isActive !== false,
+          }));
+        }
+        if (row.key === 'catalog_visibility' && row.value && typeof row.value === 'object') {
+          (row.value.disabledEpisodes || []).forEach((id) => visibility.disabledEpisodes.add(String(id)));
+          (row.value.disabledEvents || []).forEach((id) => visibility.disabledEvents.add(String(id)));
+          (row.value.disabledEventSlides || []).forEach((id) => visibility.disabledEventSlides.add(String(id)));
+          (row.value.disabledRadioAds || []).forEach((id) => visibility.disabledRadioAds.add(String(id)));
+        }
+      });
+    }
+
+    if (visibility.disabledRadioAds.size > 0 && Array.isArray(updated.radioAds)) {
+      updated.radioAds = updated.radioAds.map((ad) => ({
+        ...ad,
+        isActive: !visibility.disabledRadioAds.has(String(ad.id)) && ad.isActive !== false,
+      }));
+    }
+
     if (showsRes.data && showsRes.data.length > 0) {
       recordsLoaded += showsRes.data.length;
       const mappedShows = showsRes.data.map((row) => ({
@@ -575,6 +780,7 @@ export async function fetchFromSupabase({ silent = false } = {}) {
         youtubeId: row.youtube_id,
         youtubeUrl: row.youtube_id ? `https://www.youtube.com/watch?v=${row.youtube_id}` : '',
         videoUrl: row.video_url,
+        isActive: row.is_published !== false,
       }));
       updated.allShows = mappedShows;
       const cats = categorizeShows(mappedShows);
@@ -582,6 +788,7 @@ export async function fetchFromSupabase({ silent = false } = {}) {
       updated.podcasts = cats.podcasts;
       updated.comedyShows = cats.comedyShows;
       updated.upcomingEventsShows = cats.upcomingEventsShows;
+      updated.upcomingCrackUpComedyShows = cats.upcomingEventsShows;
     }
 
     if (episodesRes.data && episodesRes.data.length > 0) {
@@ -602,6 +809,8 @@ export async function fetchFromSupabase({ silent = false } = {}) {
           youtubeUrl: row.youtube_id ? `https://www.youtube.com/watch?v=${row.youtube_id}` : '',
           description: row.description || '',
           airDate: row.air_date || '',
+          displayOrder: row.display_order,
+          isActive: !visibility.disabledEpisodes.has(String(row.id)),
         });
       });
       updated.episodes = { ...current.episodes, ...grouped };
@@ -626,6 +835,7 @@ export async function fetchFromSupabase({ silent = false } = {}) {
         duration: row.duration,
         rating: row.rating,
         matchScore: row.match_score,
+        isActive: row.is_active !== false,
       }));
     }
 
@@ -645,6 +855,8 @@ export async function fetchFromSupabase({ silent = false } = {}) {
         officialUrl: row.official_url || '',
         isActive: row.is_active !== false,
       }));
+      // Keep Home & Shows "On Now" row in exact sync with Live TV Channels
+      updated.onNowShows = deriveOnNowShowsFromLiveChannels(updated.liveChannels, updated.onNowShows);
     }
 
     if (schedulesRes.data && schedulesRes.data.length > 0) {
@@ -685,6 +897,7 @@ export async function fetchFromSupabase({ silent = false } = {}) {
         backupStreamUrl: row.backup_stream_url || row.stream_url,
         logo: row.logo,
         accentColor: row.accent_color || '#1d70b8',
+        bg_color: row.bg_color || 'from-blue-950 to-slate-900',
         bgColor: row.bg_color || 'from-blue-950 to-slate-900',
         currentShow: row.current_show,
         host: row.host,
@@ -693,6 +906,7 @@ export async function fetchFromSupabase({ silent = false } = {}) {
         bitrate: row.bitrate || '128 kbps',
         genre: row.genre,
         isLive: row.is_live !== false,
+        isActive: row.is_live !== false,
       }));
     }
 
@@ -713,6 +927,7 @@ export async function fetchFromSupabase({ silent = false } = {}) {
         description: row.description || '',
         performerHighlights: Array.isArray(row.performer_highlights) ? row.performer_highlights : [],
         isLiveStreamed: row.is_live_streamed !== false,
+        isActive: !visibility.disabledEvents.has(String(row.id)),
       }));
     }
 
@@ -729,18 +944,8 @@ export async function fetchFromSupabase({ silent = false } = {}) {
         poster: row.poster || '',
         description: row.description || '',
         eventId: row.event_id || '',
+        isActive: !visibility.disabledEventSlides.has(String(row.id)),
       }));
-    }
-
-    if (settingsRes.data && settingsRes.data.length > 0) {
-      settingsRes.data.forEach((row) => {
-        if (row.key === 'site_settings' && row.value && typeof row.value === 'object') {
-          updated.siteSettings = { ...DEFAULT_SITE_SETTINGS, ...row.value };
-        }
-        if (row.key === 'radio_ads' && Array.isArray(row.value)) {
-          updated.radioAds = row.value;
-        }
-      });
     }
 
     if (recordsLoaded > 0) {
@@ -797,7 +1002,7 @@ export function useContentStore() {
 // ========================
 
 // 1. Shows
-export function upsertShow(showData) {
+export function upsertShow(showData, placement = 'keep') {
   const store = getContentStore();
   const id = showData.id || `adc-show-${Date.now().toString(36)}`;
   const ytClean = extractYouTubeId(showData.youtubeId || '');
@@ -814,6 +1019,7 @@ export function upsertShow(showData) {
     episodeGroupKey: showData.episodeGroupKey || resolveEpisodeGroupKey({ ...showData, id }),
     year: parseInt(showData.year, 10) || 2026,
     matchScore: parseInt(showData.matchScore, 10) || 98,
+    isActive: showData.isActive !== false,
     genres: Array.isArray(showData.genres)
       ? showData.genres
       : typeof showData.genres === 'string'
@@ -827,23 +1033,59 @@ export function upsertShow(showData) {
   };
 
   const existingIndex = store.allShows.findIndex((s) => s.id === id);
-  const newAllShows = [...store.allShows];
-  if (existingIndex >= 0) {
-    newAllShows[existingIndex] = completeShow;
-  } else {
-    newAllShows.unshift(completeShow);
-  }
+  const effectivePlacement = existingIndex >= 0 ? placement : (placement === 'keep' ? 'top' : placement);
+  const newAllShows = applyItemPlacement(store.allShows, completeShow, 'id', effectivePlacement, existingIndex);
 
   const cats = categorizeShows(newAllShows);
   const newStore = {
     ...store,
     allShows: newAllShows,
     ...cats,
+    upcomingCrackUpComedyShows: cats.upcomingEventsShows,
     auditLogs: appendAuditLog('Shows', existingIndex >= 0 ? 'UPDATE' : 'CREATE', `${completeShow.title} (${id})`),
   };
 
   saveContentStore(newStore, true);
   return completeShow;
+}
+
+export function reorderShows(reorderedList) {
+  const store = getContentStore();
+  const safeList = Array.isArray(reorderedList) ? reorderedList : store.allShows;
+  const cats = categorizeShows(safeList);
+  const newStore = {
+    ...store,
+    allShows: safeList,
+    ...cats,
+    upcomingCrackUpComedyShows: cats.upcomingEventsShows,
+    auditLogs: appendAuditLog('Shows', 'REORDER', `Updated display order across ${safeList.length} shows`),
+  };
+  saveContentStore(newStore, true);
+  return safeList;
+}
+
+export function toggleShowActive(showId) {
+  const store = getContentStore();
+  let toggledTitle = showId;
+  let nextActive = true;
+  const newAllShows = (store.allShows || []).map((s) => {
+    if (s.id === showId) {
+      nextActive = s.isActive === false;
+      toggledTitle = s.title || showId;
+      return { ...s, isActive: nextActive };
+    }
+    return s;
+  });
+  const cats = categorizeShows(newAllShows);
+  const newStore = {
+    ...store,
+    allShows: newAllShows,
+    ...cats,
+    upcomingCrackUpComedyShows: cats.upcomingEventsShows,
+    auditLogs: appendAuditLog('Shows', nextActive ? 'ENABLE' : 'DISABLE', `${nextActive ? 'Enabled' : 'Disabled'} ${toggledTitle}`),
+  };
+  saveContentStore(newStore, true);
+  return nextActive;
 }
 
 export function deleteShow(showId) {
@@ -858,6 +1100,7 @@ export function deleteShow(showId) {
     allShows: newAllShows,
     heroShows: newHeroShows,
     ...cats,
+    upcomingCrackUpComedyShows: cats.upcomingEventsShows,
     auditLogs: appendAuditLog('Shows', 'DELETE', `Removed ${target?.title || showId}`),
   };
 
@@ -866,26 +1109,30 @@ export function deleteShow(showId) {
 }
 
 // 2. Episodes (Canonical show key resolution)
-export function getEpisodesForShow(showOrKey) {
+export function getEpisodesForShow(showOrKey, { includeDisabled = false } = {}) {
   const store = getContentStore();
   if (!showOrKey) return [];
 
+  let list = [];
   if (typeof showOrKey === 'object') {
     const key = resolveEpisodeGroupKey(showOrKey);
-    return store.episodes[showOrKey.id] || store.episodes[key] || [];
+    list = store.episodes[showOrKey.id] || store.episodes[key] || [];
+  } else {
+    const target = String(showOrKey).toLowerCase();
+    if (store.episodes[showOrKey]) list = store.episodes[showOrKey];
+    else if (store.episodes[target]) list = store.episodes[target];
+    else {
+      const entry = Object.entries(store.episodes).find(
+        ([key]) => key.toLowerCase() === target || target.includes(key.toLowerCase())
+      );
+      list = entry ? entry[1] : [];
+    }
   }
 
-  const target = String(showOrKey).toLowerCase();
-  if (store.episodes[showOrKey]) return store.episodes[showOrKey];
-  if (store.episodes[target]) return store.episodes[target];
-
-  const entry = Object.entries(store.episodes).find(
-    ([key]) => key.toLowerCase() === target || target.includes(key.toLowerCase())
-  );
-  return entry ? entry[1] : [];
+  return includeDisabled ? list : list.filter((ep) => ep.isActive !== false);
 }
 
-export function upsertEpisode(showKey, episodeData) {
+export function upsertEpisode(showKey, episodeData, placement = 'keep') {
   const store = getContentStore();
   const epId = episodeData.id || `ep-${Date.now().toString(36)}`;
   const ytClean = extractYouTubeId(episodeData.youtubeId || '');
@@ -902,29 +1149,65 @@ export function upsertEpisode(showKey, episodeData) {
     videoUrl: sanitizeMediaUrl(episodeData.videoUrl || ''),
     image: safeImage,
     backdrop: sanitizeMediaUrl(episodeData.backdrop || '') || safeImage,
+    isActive: episodeData.isActive !== false,
   };
 
   const currentList = store.episodes[showKey] ? [...store.episodes[showKey]] : [];
   const idx = currentList.findIndex((ep) => ep.id === epId);
-  if (idx >= 0) {
-    currentList[idx] = completeEpisode;
-  } else {
-    currentList.unshift(completeEpisode);
-  }
-
-  currentList.sort((a, b) => (b.episodeNumber || 0) - (a.episodeNumber || 0));
+  const effectivePlacement = idx >= 0 ? placement : (placement === 'keep' ? 'top' : placement);
+  const updatedList = applyItemPlacement(currentList, completeEpisode, 'id', effectivePlacement, idx);
 
   const newStore = {
     ...store,
     episodes: {
       ...store.episodes,
-      [showKey]: currentList,
+      [showKey]: updatedList,
     },
     auditLogs: appendAuditLog('Episodes', idx >= 0 ? 'UPDATE' : 'CREATE', `${showKey}: Ep ${completeEpisode.episodeNumber} - ${completeEpisode.title}`),
   };
 
   saveContentStore(newStore, true);
   return completeEpisode;
+}
+
+export function reorderEpisodes(showKey, reorderedList) {
+  const store = getContentStore();
+  const safeList = Array.isArray(reorderedList) ? reorderedList : store.episodes[showKey] || [];
+  const newStore = {
+    ...store,
+    episodes: {
+      ...store.episodes,
+      [showKey]: safeList,
+    },
+    auditLogs: appendAuditLog('Episodes', 'REORDER', `Reordered ${safeList.length} episodes in ${showKey}`),
+  };
+  saveContentStore(newStore, true);
+  return safeList;
+}
+
+export function toggleEpisodeActive(showKey, episodeId) {
+  const store = getContentStore();
+  const list = store.episodes?.[showKey] || [];
+  let nextActive = true;
+  let epTitle = episodeId;
+  const updatedList = list.map((ep) => {
+    if (ep.id === episodeId) {
+      nextActive = ep.isActive === false;
+      epTitle = ep.title || episodeId;
+      return { ...ep, isActive: nextActive };
+    }
+    return ep;
+  });
+  const newStore = {
+    ...store,
+    episodes: {
+      ...store.episodes,
+      [showKey]: updatedList,
+    },
+    auditLogs: appendAuditLog('Episodes', nextActive ? 'ENABLE' : 'DISABLE', `${showKey}: ${epTitle}`),
+  };
+  saveContentStore(newStore, true);
+  return nextActive;
 }
 
 export function deleteEpisode(showKey, episodeId) {
@@ -946,7 +1229,7 @@ export function deleteEpisode(showKey, episodeId) {
 }
 
 // 3. Hero Banners
-export function upsertHeroBanner(bannerData) {
+export function upsertHeroBanner(bannerData, placement = 'keep') {
   const store = getContentStore();
   const id = bannerData.id || `hero-${Date.now().toString(36)}`;
   const ytClean = extractYouTubeId(bannerData.youtubeId || '');
@@ -963,6 +1246,7 @@ export function upsertHeroBanner(bannerData) {
     backdrop: sanitizeMediaUrl(bannerData.backdrop || '') || safeImage,
     poster: sanitizeMediaUrl(bannerData.poster || '') || safeImage,
     matchScore: parseInt(bannerData.matchScore, 10) || 98,
+    isActive: bannerData.isActive !== false,
     genres: Array.isArray(bannerData.genres)
       ? bannerData.genres
       : typeof bannerData.genres === 'string'
@@ -977,20 +1261,38 @@ export function upsertHeroBanner(bannerData) {
 
   const currentList = [...store.heroShows];
   const idx = currentList.findIndex((b) => b.id === id);
-  if (idx >= 0) {
-    currentList[idx] = completeBanner;
-  } else {
-    currentList.push(completeBanner);
-  }
+  const effectivePlacement = idx >= 0 ? placement : (placement === 'keep' ? 'bottom' : placement);
+  const updatedList = applyItemPlacement(currentList, completeBanner, 'id', effectivePlacement, idx);
 
   const newStore = {
     ...store,
-    heroShows: currentList,
+    heroShows: updatedList,
     auditLogs: appendAuditLog('Hero', idx >= 0 ? 'UPDATE' : 'CREATE', completeBanner.title),
   };
 
   saveContentStore(newStore, true);
   return completeBanner;
+}
+
+export function toggleHeroBannerActive(bannerId) {
+  const store = getContentStore();
+  let nextActive = true;
+  let title = bannerId;
+  const currentList = (store.heroShows || []).map((b) => {
+    if (b.id === bannerId) {
+      nextActive = b.isActive === false;
+      title = b.title || bannerId;
+      return { ...b, isActive: nextActive };
+    }
+    return b;
+  });
+  const newStore = {
+    ...store,
+    heroShows: currentList,
+    auditLogs: appendAuditLog('Hero', nextActive ? 'ENABLE' : 'DISABLE', `${nextActive ? 'Enabled' : 'Disabled'} ${title}`),
+  };
+  saveContentStore(newStore, true);
+  return nextActive;
 }
 
 export function deleteHeroBanner(bannerId) {
@@ -1016,9 +1318,10 @@ export function reorderHeroBanners(reorderedList) {
 }
 
 // 4. Radio Stations & Sponsor Ads
-export function upsertRadioStation(stationData) {
+export function upsertRadioStation(stationData, placement = 'keep') {
   const store = getContentStore();
   const id = stationData.id || `radio-${Date.now().toString(36)}`;
+  const activeFlag = stationData.isLive !== false && stationData.isActive !== false;
   const completeStation = {
     ...stationData,
     id,
@@ -1026,24 +1329,57 @@ export function upsertRadioStation(stationData) {
     streamUrl: sanitizeMediaUrl(stationData.streamUrl || '', false),
     backupStreamUrl: sanitizeMediaUrl(stationData.backupStreamUrl || stationData.streamUrl || '', false),
     logo: sanitizeMediaUrl(stationData.logo || '') || '/images/channels/coolfm.svg',
+    isLive: activeFlag,
+    isActive: activeFlag,
   };
 
   const currentList = [...store.radioStations];
   const idx = currentList.findIndex((r) => r.id === id);
-  if (idx >= 0) {
-    currentList[idx] = completeStation;
-  } else {
-    currentList.push(completeStation);
-  }
+  const effectivePlacement = idx >= 0 ? placement : (placement === 'keep' ? 'bottom' : placement);
+  const updatedList = applyItemPlacement(currentList, completeStation, 'id', effectivePlacement, idx);
 
   const newStore = {
     ...store,
-    radioStations: currentList,
+    radioStations: updatedList,
     auditLogs: appendAuditLog('Radio', idx >= 0 ? 'UPDATE' : 'CREATE', completeStation.name),
   };
 
   saveContentStore(newStore, true);
   return completeStation;
+}
+
+export function reorderRadioStations(reorderedList) {
+  const store = getContentStore();
+  const safeList = Array.isArray(reorderedList) ? reorderedList : store.radioStations;
+  const newStore = {
+    ...store,
+    radioStations: safeList,
+    auditLogs: appendAuditLog('Radio', 'REORDER', `Reordered ${safeList.length} radio stations`),
+  };
+  saveContentStore(newStore, true);
+  return safeList;
+}
+
+export function toggleRadioStationActive(stationId) {
+  const store = getContentStore();
+  let nextActive = true;
+  let name = stationId;
+  const updatedList = (store.radioStations || []).map((r) => {
+    if (r.id === stationId) {
+      const currentActive = r.isLive !== false && r.isActive !== false;
+      nextActive = !currentActive;
+      name = r.name || stationId;
+      return { ...r, isLive: nextActive, isActive: nextActive };
+    }
+    return r;
+  });
+  const newStore = {
+    ...store,
+    radioStations: updatedList,
+    auditLogs: appendAuditLog('Radio', nextActive ? 'ENABLE' : 'DISABLE', `${nextActive ? 'Enabled' : 'Disabled'} ${name}`),
+  };
+  saveContentStore(newStore, true);
+  return nextActive;
 }
 
 export function deleteRadioStation(stationId) {
@@ -1058,7 +1394,7 @@ export function deleteRadioStation(stationId) {
   deleteCloudRecord('adc_radio_stations', stationId);
 }
 
-export function upsertRadioAd(adData) {
+export function upsertRadioAd(adData, placement = 'keep') {
   const store = getContentStore();
   const id = adData.id || `ad-${Date.now().toString(36)}`;
   const completeAd = {
@@ -1068,24 +1404,55 @@ export function upsertRadioAd(adData) {
     imageUrl: sanitizeMediaUrl(adData.imageUrl || ''),
     videoUrl: sanitizeMediaUrl(adData.videoUrl || ''),
     qrUrl: sanitizeMediaUrl(adData.qrUrl || '', false) || 'https://africandiasporachannels.com',
+    isActive: adData.isActive !== false,
   };
 
   const currentList = [...(store.radioAds || [])];
   const idx = currentList.findIndex((a) => a.id === id);
-  if (idx >= 0) {
-    currentList[idx] = completeAd;
-  } else {
-    currentList.push(completeAd);
-  }
+  const effectivePlacement = idx >= 0 ? placement : (placement === 'keep' ? 'bottom' : placement);
+  const updatedList = applyItemPlacement(currentList, completeAd, 'id', effectivePlacement, idx);
 
   const newStore = {
     ...store,
-    radioAds: currentList,
+    radioAds: updatedList,
     auditLogs: appendAuditLog('Radio Ads', idx >= 0 ? 'UPDATE' : 'CREATE', completeAd.title),
   };
 
   saveContentStore(newStore, true);
   return completeAd;
+}
+
+export function reorderRadioAds(reorderedList) {
+  const store = getContentStore();
+  const safeList = Array.isArray(reorderedList) ? reorderedList : store.radioAds;
+  const newStore = {
+    ...store,
+    radioAds: safeList,
+    auditLogs: appendAuditLog('Radio Ads', 'REORDER', `Reordered ${safeList.length} sponsor ads`),
+  };
+  saveContentStore(newStore, true);
+  return safeList;
+}
+
+export function toggleRadioAdActive(adId) {
+  const store = getContentStore();
+  let nextActive = true;
+  let title = adId;
+  const updatedList = (store.radioAds || []).map((a) => {
+    if (a.id === adId) {
+      nextActive = a.isActive === false;
+      title = a.title || adId;
+      return { ...a, isActive: nextActive };
+    }
+    return a;
+  });
+  const newStore = {
+    ...store,
+    radioAds: updatedList,
+    auditLogs: appendAuditLog('Radio Ads', nextActive ? 'ENABLE' : 'DISABLE', `${nextActive ? 'Enabled' : 'Disabled'} ${title}`),
+  };
+  saveContentStore(newStore, true);
+  return nextActive;
 }
 
 export function deleteRadioAd(adId) {
@@ -1100,7 +1467,7 @@ export function deleteRadioAd(adId) {
 }
 
 // 5. Live Channels (manages both liveChannels guide and On Now Home row)
-export function upsertLiveChannel(channelData) {
+export function upsertLiveChannel(channelData, placement = 'keep') {
   const store = getContentStore();
   const id = channelData.id || `channel-${Date.now().toString(36)}`;
   const ytClean = extractYouTubeId(channelData.videoId || channelData.youtubeId || '');
@@ -1125,44 +1492,14 @@ export function upsertLiveChannel(channelData) {
 
   const currentLive = [...(store.liveChannels || [])];
   const liveIdx = currentLive.findIndex((c) => c.id === id);
-  if (liveIdx >= 0) {
-    currentLive[liveIdx] = completeChannel;
-  } else {
-    currentLive.push(completeChannel);
-  }
-
-  // Also sync matching entry in onNowShows for Home page "On Now" row
-  const onNowItem = {
-    id,
-    title: name,
-    channelName: name,
-    category: 'Live TV',
-    contentType: 'tv',
-    isChannel: true,
-    isLive: true,
-    duration: 'LIVE NOW',
-    rating: channelData.rating || 'PG',
-    youtubeId: ytClean,
-    youtubeUrl: ytClean ? `https://www.youtube.com/watch?v=${ytClean}` : '',
-    streamUrl: completeChannel.streamUrl,
-    image: safeLogo,
-    backdrop: safeLogo,
-    logoImg: safeLogo,
-    description: channelData.description || `${name} 24/7 Live Broadcast`,
-  };
-
-  const currentOnNow = [...(store.onNowShows || [])];
-  const onNowIdx = currentOnNow.findIndex((c) => c.id === id);
-  if (onNowIdx >= 0) {
-    currentOnNow[onNowIdx] = { ...currentOnNow[onNowIdx], ...onNowItem };
-  } else {
-    currentOnNow.push(onNowItem);
-  }
+  const effectivePlacement = liveIdx >= 0 ? placement : (placement === 'keep' ? 'bottom' : placement);
+  const updatedLive = applyItemPlacement(currentLive, completeChannel, 'id', effectivePlacement, liveIdx);
+  const updatedOnNow = deriveOnNowShowsFromLiveChannels(updatedLive, store.onNowShows);
 
   const newStore = {
     ...store,
-    liveChannels: currentLive,
-    onNowShows: currentOnNow,
+    liveChannels: updatedLive,
+    onNowShows: updatedOnNow,
     auditLogs: appendAuditLog('Live TV', liveIdx >= 0 ? 'UPDATE' : 'CREATE', name),
   };
 
@@ -1170,13 +1507,54 @@ export function upsertLiveChannel(channelData) {
   return completeChannel;
 }
 
+export function reorderLiveChannels(reorderedList) {
+  const store = getContentStore();
+  const safeList = Array.isArray(reorderedList) ? reorderedList : store.liveChannels;
+  const updatedOnNow = deriveOnNowShowsFromLiveChannels(safeList, store.onNowShows);
+  const newStore = {
+    ...store,
+    liveChannels: safeList,
+    onNowShows: updatedOnNow,
+    auditLogs: appendAuditLog('Live TV', 'REORDER', `Reordered ${safeList.length} Live TV channels`),
+  };
+  saveContentStore(newStore, true);
+  return safeList;
+}
+
+export function toggleLiveChannelActive(channelId) {
+  const store = getContentStore();
+  let nextActive = true;
+  let name = channelId;
+  const updatedLive = (store.liveChannels || []).map((ch) => {
+    if (ch.id === channelId) {
+      nextActive = ch.isActive === false;
+      name = ch.name || channelId;
+      return { ...ch, isActive: nextActive };
+    }
+    return ch;
+  });
+  const updatedOnNow = deriveOnNowShowsFromLiveChannels(updatedLive, store.onNowShows);
+  const newStore = {
+    ...store,
+    liveChannels: updatedLive,
+    onNowShows: updatedOnNow,
+    auditLogs: appendAuditLog('Live TV', nextActive ? 'ENABLE' : 'DISABLE', `${nextActive ? 'Enabled' : 'Disabled'} ${name}`),
+  };
+  saveContentStore(newStore, true);
+  return nextActive;
+}
+
 export function deleteLiveChannel(channelId) {
   const store = getContentStore();
   const target = (store.liveChannels || []).find((c) => c.id === channelId);
+  const mappedOnNowId = LIVE_CHANNEL_ON_NOW_ID_MAP[channelId] || `on-now-${channelId}`;
+  const updatedLive = (store.liveChannels || []).filter((c) => c.id !== channelId);
   const newStore = {
     ...store,
-    liveChannels: (store.liveChannels || []).filter((c) => c.id !== channelId),
-    onNowShows: (store.onNowShows || []).filter((c) => c.id !== channelId),
+    liveChannels: updatedLive,
+    onNowShows: (store.onNowShows || []).filter(
+      (c) => c.id !== channelId && c.id !== mappedOnNowId && c.channelId !== channelId
+    ),
     auditLogs: appendAuditLog('Live TV', 'DELETE', `Removed ${target?.name || channelId}`),
   };
   saveContentStore(newStore, true);
@@ -1254,7 +1632,7 @@ export function resetChannelScheduleToDefault(channelId) {
 }
 
 // 7. Events & Event Slides
-export function upsertEvent(eventData) {
+export function upsertEvent(eventData, placement = 'keep') {
   const store = getContentStore();
   const id = eventData.id || `event-${Date.now().toString(36)}`;
   const safeImage = sanitizeMediaUrl(eventData.image || '') || '/images/1st-dryrun.png';
@@ -1271,23 +1649,54 @@ export function upsertEvent(eventData) {
       ? eventData.performerHighlights.split(',').map((p) => p.trim()).filter(Boolean)
       : [],
     isLiveStreamed: eventData.isLiveStreamed !== false,
+    isActive: eventData.isActive !== false,
   };
 
   const currentList = [...(store.events || [])];
   const idx = currentList.findIndex((e) => e.id === id);
-  if (idx >= 0) {
-    currentList[idx] = completeEvent;
-  } else {
-    currentList.unshift(completeEvent);
-  }
+  const effectivePlacement = idx >= 0 ? placement : (placement === 'keep' ? 'top' : placement);
+  const updatedList = applyItemPlacement(currentList, completeEvent, 'id', effectivePlacement, idx);
 
   const newStore = {
     ...store,
-    events: currentList,
+    events: updatedList,
     auditLogs: appendAuditLog('Events', idx >= 0 ? 'UPDATE' : 'CREATE', completeEvent.title),
   };
   saveContentStore(newStore, true);
   return completeEvent;
+}
+
+export function reorderEvents(reorderedList) {
+  const store = getContentStore();
+  const safeList = Array.isArray(reorderedList) ? reorderedList : store.events;
+  const newStore = {
+    ...store,
+    events: safeList,
+    auditLogs: appendAuditLog('Events', 'REORDER', `Reordered ${safeList.length} upcoming events`),
+  };
+  saveContentStore(newStore, true);
+  return safeList;
+}
+
+export function toggleEventActive(eventId) {
+  const store = getContentStore();
+  let nextActive = true;
+  let title = eventId;
+  const updatedList = (store.events || []).map((ev) => {
+    if (ev.id === eventId) {
+      nextActive = ev.isActive === false;
+      title = ev.title || eventId;
+      return { ...ev, isActive: nextActive };
+    }
+    return ev;
+  });
+  const newStore = {
+    ...store,
+    events: updatedList,
+    auditLogs: appendAuditLog('Events', nextActive ? 'ENABLE' : 'DISABLE', `${nextActive ? 'Enabled' : 'Disabled'} ${title}`),
+  };
+  saveContentStore(newStore, true);
+  return nextActive;
 }
 
 export function deleteEvent(eventId) {
@@ -1301,7 +1710,7 @@ export function deleteEvent(eventId) {
   deleteCloudRecord('adc_events', eventId);
 }
 
-export function upsertEventSlide(slideData) {
+export function upsertEventSlide(slideData, placement = 'keep') {
   const store = getContentStore();
   const id = slideData.id || `slide-${Date.now().toString(36)}`;
   const completeSlide = {
@@ -1310,23 +1719,54 @@ export function upsertEventSlide(slideData) {
     title: (slideData.title || 'Event Video Teaser').trim(),
     videoUrl: sanitizeMediaUrl(slideData.videoUrl || ''),
     poster: sanitizeMediaUrl(slideData.poster || '') || '/images/1st-dryrun.png',
+    isActive: slideData.isActive !== false,
   };
 
   const currentList = [...(store.eventSlides || [])];
   const idx = currentList.findIndex((s) => s.id === id);
-  if (idx >= 0) {
-    currentList[idx] = completeSlide;
-  } else {
-    currentList.push(completeSlide);
-  }
+  const effectivePlacement = idx >= 0 ? placement : (placement === 'keep' ? 'bottom' : placement);
+  const updatedList = applyItemPlacement(currentList, completeSlide, 'id', effectivePlacement, idx);
 
   const newStore = {
     ...store,
-    eventSlides: currentList,
+    eventSlides: updatedList,
     auditLogs: appendAuditLog('Event Slides', idx >= 0 ? 'UPDATE' : 'CREATE', completeSlide.title),
   };
   saveContentStore(newStore, true);
   return completeSlide;
+}
+
+export function reorderEventSlides(reorderedList) {
+  const store = getContentStore();
+  const safeList = Array.isArray(reorderedList) ? reorderedList : store.eventSlides;
+  const newStore = {
+    ...store,
+    eventSlides: safeList,
+    auditLogs: appendAuditLog('Event Slides', 'REORDER', `Reordered ${safeList.length} event slides`),
+  };
+  saveContentStore(newStore, true);
+  return safeList;
+}
+
+export function toggleEventSlideActive(slideId) {
+  const store = getContentStore();
+  let nextActive = true;
+  let title = slideId;
+  const updatedList = (store.eventSlides || []).map((sl) => {
+    if (sl.id === slideId) {
+      nextActive = sl.isActive === false;
+      title = sl.title || slideId;
+      return { ...sl, isActive: nextActive };
+    }
+    return sl;
+  });
+  const newStore = {
+    ...store,
+    eventSlides: updatedList,
+    auditLogs: appendAuditLog('Event Slides', nextActive ? 'ENABLE' : 'DISABLE', `${nextActive ? 'Enabled' : 'Disabled'} ${title}`),
+  };
+  saveContentStore(newStore, true);
+  return nextActive;
 }
 
 export function deleteEventSlide(slideId) {
@@ -1388,10 +1828,11 @@ function sanitizeBackupMedia(merged) {
     Array.isArray(list)
       ? list.map((item) => ({
           ...item,
-          image: sanitizeMediaUrl(item?.image || '', { allowRelative: true }),
-          backdrop: sanitizeMediaUrl(item?.backdrop || '', { allowRelative: true }),
-          poster: sanitizeMediaUrl(item?.poster || '', { allowRelative: true }),
-          videoUrl: sanitizeMediaUrl(item?.videoUrl || '', { allowRelative: true }),
+          image: sanitizeMediaUrl(item?.image || '', true),
+          backdrop: sanitizeMediaUrl(item?.backdrop || '', true),
+          poster: sanitizeMediaUrl(item?.poster || '', true),
+          videoUrl: sanitizeMediaUrl(item?.videoUrl || '', true),
+          streamUrl: sanitizeMediaUrl(item?.streamUrl || '', false),
         }))
       : [];
 
@@ -1401,9 +1842,9 @@ function sanitizeBackupMedia(merged) {
       if (Array.isArray(eps)) {
         nextEpisodes[key] = eps.map((ep) => ({
           ...ep,
-          image: sanitizeMediaUrl(ep?.image || '', { allowRelative: true }),
-          backdrop: sanitizeMediaUrl(ep?.backdrop || '', { allowRelative: true }),
-          videoUrl: sanitizeMediaUrl(ep?.videoUrl || '', { allowRelative: true }),
+          image: sanitizeMediaUrl(ep?.image || '', true),
+          backdrop: sanitizeMediaUrl(ep?.backdrop || '', true),
+          videoUrl: sanitizeMediaUrl(ep?.videoUrl || '', true),
         }));
       }
     });
@@ -1412,56 +1853,61 @@ function sanitizeBackupMedia(merged) {
   const nextSocial = {};
   if (merged.siteSettings?.socialLinks && typeof merged.siteSettings.socialLinks === 'object') {
     Object.entries(merged.siteSettings.socialLinks).forEach(([k, val]) => {
-      nextSocial[k] = sanitizeMediaUrl(val || '', { allowRelative: false });
+      nextSocial[k] = sanitizeMediaUrl(val || '', false);
     });
   }
 
   const allShowsClean = safeShowList(merged.allShows);
   const cats = categorizeShows(allShowsClean);
+  const cleanLiveChannels = Array.isArray(merged.liveChannels)
+    ? merged.liveChannels.map((ch) => ({
+        ...ch,
+        logoImg: sanitizeMediaUrl(ch?.logoImg || '', true),
+        streamUrl: sanitizeMediaUrl(ch?.streamUrl || '', false),
+        fallbackEmbed: sanitizeMediaUrl(ch?.fallbackEmbed || '', false),
+        officialUrl: sanitizeMediaUrl(ch?.officialUrl || '', false),
+      }))
+    : [];
 
   return {
     ...merged,
     allShows: allShowsClean,
     ...cats,
+    onNowShows: deriveOnNowShowsFromLiveChannels(cleanLiveChannels, safeShowList(merged.onNowShows)),
     heroShows: safeShowList(merged.heroShows),
     episodes: nextEpisodes,
-    liveChannels: Array.isArray(merged.liveChannels)
-      ? merged.liveChannels.map((ch) => ({
-          ...ch,
-          logoImg: sanitizeMediaUrl(ch?.logoImg || '', { allowRelative: true }),
-          streamUrl: sanitizeMediaUrl(ch?.streamUrl || '', { allowRelative: false }),
-          fallbackEmbed: sanitizeMediaUrl(ch?.fallbackEmbed || '', { allowRelative: false }),
-          officialUrl: sanitizeMediaUrl(ch?.officialUrl || '', { allowRelative: false }),
-        }))
-      : [],
+    liveChannels: cleanLiveChannels,
     radioStations: Array.isArray(merged.radioStations)
       ? merged.radioStations.map((st) => ({
           ...st,
-          logo: sanitizeMediaUrl(st?.logo || '', { allowRelative: true }),
-          streamUrl: sanitizeMediaUrl(st?.streamUrl || '', { allowRelative: false }),
-          backupStreamUrl: sanitizeMediaUrl(st?.backupStreamUrl || '', { allowRelative: false }),
+          logo: sanitizeMediaUrl(st?.logo || '', true),
+          streamUrl: sanitizeMediaUrl(st?.streamUrl || '', false),
+          backupStreamUrl: sanitizeMediaUrl(st?.backupStreamUrl || '', false),
         }))
       : [],
     radioAds: Array.isArray(merged.radioAds)
       ? merged.radioAds.map((ad) => ({
           ...ad,
-          ctaUrl: sanitizeMediaUrl(ad?.ctaUrl || '', { allowRelative: false }),
-          image: sanitizeMediaUrl(ad?.image || '', { allowRelative: true }),
+          ctaUrl: sanitizeMediaUrl(ad?.ctaUrl || '', false),
+          qrUrl: sanitizeMediaUrl(ad?.qrUrl || '', false),
+          image: sanitizeMediaUrl(ad?.image || '', true),
+          imageUrl: sanitizeMediaUrl(ad?.imageUrl || '', true),
+          videoUrl: sanitizeMediaUrl(ad?.videoUrl || '', true),
         }))
       : [],
     events: Array.isArray(merged.events)
       ? merged.events.map((ev) => ({
           ...ev,
-          image: sanitizeMediaUrl(ev?.image || '', { allowRelative: true }),
-          backdrop: sanitizeMediaUrl(ev?.backdrop || '', { allowRelative: true }),
-          ticketUrl: sanitizeMediaUrl(ev?.ticketUrl || '', { allowRelative: false }),
+          image: sanitizeMediaUrl(ev?.image || '', true),
+          backdrop: sanitizeMediaUrl(ev?.backdrop || '', true),
+          ticketUrl: sanitizeMediaUrl(ev?.ticketUrl || '', false),
         }))
       : [],
     eventSlides: Array.isArray(merged.eventSlides)
       ? merged.eventSlides.map((sl) => ({
           ...sl,
-          videoUrl: sanitizeMediaUrl(sl?.videoUrl || '', { allowRelative: true }),
-          poster: sanitizeMediaUrl(sl?.poster || '', { allowRelative: true }),
+          videoUrl: sanitizeMediaUrl(sl?.videoUrl || '', true),
+          poster: sanitizeMediaUrl(sl?.poster || '', true),
         }))
       : [],
     siteSettings: {

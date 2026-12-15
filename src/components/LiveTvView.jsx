@@ -21,7 +21,9 @@ import {
   ListFilter,
   Signal,
   RotateCw,
-  Search
+  Search,
+  Link2,
+  Check
 } from 'lucide-react';
 import { 
   getWestAfricaTime, 
@@ -31,9 +33,8 @@ import {
 import { LiveStreamPlayer } from './LiveStreamPlayer';
 import { DEFAULT_LIVE_CHANNELS } from '../data/liveChannelsData';
 import { useContentStore } from '../services/contentStore';
-
-const ADC_CHANNEL_ID = 'UCh59LoeUVvZkh10okzwxIjQ';
-const ADC_YOUTUBE_URL = 'https://www.youtube.com/@AFRICANDIASPORACHANNELS-ADC';
+import { copyTextToClipboard } from '../utils/clipboard';
+import { slugifyText } from '../utils/router';
 
 
 // Branded Fallback Station Badges ensuring 100% reliable logo presentation
@@ -207,7 +208,15 @@ function ChannelLogoBadge({ channel, className = '' }) {
   return <FallbackStationLogo channel={channel} />;
 }
 
-export function LiveTvView({ onPlayMovie, onOpenDetails, onShowToast, onStopRadio, isRadioPlaying }) {
+export function LiveTvView({
+  onPlayMovie,
+  onOpenDetails,
+  onShowToast,
+  onStopRadio,
+  isRadioPlaying,
+  initialChannelId = null,
+  onChannelRouteChange,
+}) {
   const store = useContentStore();
   const channelsList = useMemo(() => {
     const base = store.liveChannels && store.liveChannels.length > 0 ? store.liveChannels : DEFAULT_LIVE_CHANNELS;
@@ -230,7 +239,9 @@ export function LiveTvView({ onPlayMovie, onOpenDetails, onShowToast, onStopRadi
   const [expandedChannelId, setExpandedChannelId] = useState(null);
   const [isMobileOrTablet, setIsMobileOrTablet] = useState(false);
   const [isPortrait, setIsPortrait] = useState(false);
+  const [copiedChannelId, setCopiedChannelId] = useState(null);
   const fullscreenContainerRef = useRef(null);
+  const lastAutoTunedRef = useRef(null);
 
   const activeChannel = useMemo(
     () => channelsList.find((c) => c.id === activeChannelId) || channelsList[0] || DEFAULT_LIVE_CHANNELS[0],
@@ -309,8 +320,30 @@ export function LiveTvView({ onPlayMovie, onOpenDetails, onShowToast, onStopRadi
     return getChannelCurrentWatProgram(activeChannel.id, watTime, store.programSchedules);
   }, [activeChannel.id, watTime, store.programSchedules]);
 
+  // Auto-tune into channel when accessed via direct route (/live-tv/:channelId or /tv/:channelId)
+  useEffect(() => {
+    if (!initialChannelId) {
+      lastAutoTunedRef.current = null;
+      return;
+    }
+    const target = String(initialChannelId).toLowerCase().trim();
+    const strippedOnNow = target.replace(/^on-now-/, '');
+    const matched = channelsList.find(
+      (c) =>
+        (c.id && (c.id.toLowerCase() === target || c.id.toLowerCase() === strippedOnNow)) ||
+        (c.channelId && c.channelId.toLowerCase() === target) ||
+        (c.shortName && slugifyText(c.shortName) === target) ||
+        (c.name && slugifyText(c.name) === target)
+    );
+    if (matched && lastAutoTunedRef.current !== matched.id) {
+      lastAutoTunedRef.current = matched.id;
+      handleTuneIntoChannel(matched, `Tuned into ${matched.name}`, { skipRouteSync: true });
+    }
+  }, [initialChannelId, channelsList]);
+
   // Click on a channel or program: Stop radio and every other player, then start live broadcast in fullscreen only
-  const handleTuneIntoChannel = (channel, toastMsg) => {
+  const handleTuneIntoChannel = (channel, toastMsg, options = {}) => {
+    if (!channel) return;
     if (onStopRadio) {
       onStopRadio();
     }
@@ -327,9 +360,14 @@ export function LiveTvView({ onPlayMovie, onOpenDetails, onShowToast, onStopRadi
       });
     }
 
+    lastAutoTunedRef.current = channel.id;
     setActiveChannelId(channel.id);
     setIsPlaying(true);
     setIsFullscreen(true); // Always launch in full screen first!
+
+    if (!options?.skipRouteSync && onChannelRouteChange) {
+      onChannelRouteChange(channel);
+    }
 
     // Lock orientation to landscape on mobile/tablet if API supported
     try {
@@ -340,6 +378,22 @@ export function LiveTvView({ onPlayMovie, onOpenDetails, onShowToast, onStopRadi
 
     if (onShowToast) {
       onShowToast(toastMsg || `Tuned into ${channel.name}`);
+    }
+  };
+
+  const handleCopyChannelLink = async (channel, e) => {
+    if (e) e.stopPropagation();
+    if (!channel?.id || typeof window === 'undefined') return;
+    const url = `${window.location.origin}/live-tv/${encodeURIComponent(channel.id)}`;
+    const ok = await copyTextToClipboard(url);
+    if (ok) {
+      setCopiedChannelId(channel.id);
+      setTimeout(() => {
+        setCopiedChannelId((curr) => (curr === channel.id ? null : curr));
+      }, 2200);
+      if (onShowToast) {
+        onShowToast(`Copied direct link for ${channel.name}`);
+      }
     }
   };
 
@@ -358,18 +412,16 @@ export function LiveTvView({ onPlayMovie, onOpenDetails, onShowToast, onStopRadi
   const handleClosePlayer = () => {
     setIsPlaying(false);
     setIsFullscreen(false);
+    lastAutoTunedRef.current = null;
+    if (onChannelRouteChange) {
+      onChannelRouteChange(null);
+    }
     try {
       if (screen.orientation && screen.orientation.unlock) {
         screen.orientation.unlock();
       }
     } catch (_) {}
   };
-
-  // Video embed URL
-  const currentVideoId = activeChannel.videoId || 'BAhn-P035_M';
-  const embedUrl = currentVideoId === 'live'
-    ? `https://www.youtube-nocookie.com/embed/live_stream?channel=${ADC_CHANNEL_ID}&autoplay=1&rel=0`
-    : `https://www.youtube-nocookie.com/embed/${currentVideoId}?autoplay=1&rel=0`;
 
   return (
     <div className="w-full bg-[#05080e] text-white min-h-screen pb-24 font-sans select-none animate-in fade-in duration-300">
@@ -470,8 +522,24 @@ export function LiveTvView({ onPlayMovie, onOpenDetails, onShowToast, onStopRadi
               </div>
             </div>
 
-            {/* Exit Fullscreen (Minimize to in-page player) & Close Player buttons */}
+            {/* Copy Link, Exit Fullscreen (Minimize to in-page player) & Close Player buttons */}
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={(e) => handleCopyChannelLink(activeChannel, e)}
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-black/75 hover:bg-neutral-800 text-white text-xs font-bold border border-white/20 transition-all cursor-pointer shadow-lg active:scale-95"
+                title="Copy Direct Channel Link"
+              >
+                {copiedChannelId === activeChannel.id ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Link2 className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden sm:inline">
+                  {copiedChannelId === activeChannel.id ? 'Copied' : 'Share Link'}
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={handleExitFullscreen}
@@ -496,6 +564,7 @@ export function LiveTvView({ onPlayMovie, onOpenDetails, onShowToast, onStopRadi
           {/* Full Screen Video Stream Player */}
           <div className="w-full h-full flex items-center justify-center bg-black relative">
             <LiveStreamPlayer
+              key={`${activeChannel.id}-${activeChannel.streamUrl || ''}-${activeChannel.videoId || ''}`}
               streamUrl={activeChannel.streamUrl}
               youtubeId={activeChannel.videoId}
               title={`${activeChannel.name} Live Broadcast`}
@@ -515,6 +584,7 @@ export function LiveTvView({ onPlayMovie, onOpenDetails, onShowToast, onStopRadi
               {/* Video frame */}
               <div className="lg:col-span-8 bg-black relative aspect-video flex items-center justify-center">
                 <LiveStreamPlayer
+                  key={`${activeChannel.id}-${activeChannel.streamUrl || ''}-${activeChannel.videoId || ''}`}
                   streamUrl={activeChannel.streamUrl}
                   youtubeId={activeChannel.videoId}
                   title={`${activeChannel.name} Live Broadcast`}
@@ -651,7 +721,21 @@ export function LiveTvView({ onPlayMovie, onOpenDetails, onShowToast, onStopRadi
                 </div>
 
                 {/* Bottom Actions */}
-                <div className="pt-3 mt-3 border-t border-blue-400/20 flex items-center gap-2">
+                <div className="pt-3 mt-3 border-t border-blue-400/20 flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={(e) => handleCopyChannelLink(activeChannel, e)}
+                    className="bg-[#164479] hover:bg-[#1e589c] text-blue-100 hover:text-white text-xs font-semibold py-2.5 px-3 rounded-lg border border-blue-400/30 transition-colors cursor-pointer min-h-[40px] flex items-center gap-1.5"
+                    title="Copy direct link to this TV station"
+                  >
+                    {copiedChannelId === activeChannel.id ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Link2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedChannelId === activeChannel.id ? 'Link Copied' : 'Copy Link'}</span>
+                  </button>
+
                   {activeChannel.officialUrl && (
                     <a
                       href={activeChannel.officialUrl}

@@ -10,8 +10,18 @@ import {
   X,
   Check,
   AlertCircle,
+  ArrowUp,
+  ArrowDown,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
-import { upsertShow, deleteShow } from '../../services/contentStore';
+import {
+  SHOW_CATEGORIES,
+  upsertShow,
+  deleteShow,
+  reorderShows,
+  toggleShowActive,
+} from '../../services/contentStore';
 import { resolveEpisodeGroupKey } from '../../data/episodesData';
 import { extractYouTubeId, isValidUrlOrEmpty } from '../../utils/security';
 
@@ -22,6 +32,8 @@ export function ShowsManager({ store, onNavigateToEpisodes, initialEditShow = nu
   const [isModalOpen, setIsModalOpen] = useState(Boolean(initialEditShow));
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [formError, setFormError] = useState('');
+  const [customCategory, setCustomCategory] = useState('');
+  const [placement, setPlacement] = useState('top');
 
   const [formData, setFormData] = useState({
     id: '',
@@ -43,7 +55,18 @@ export function ShowsManager({ store, onNavigateToEpisodes, initialEditShow = nu
     youtubeId: '',
     videoUrl: '',
     isOriginal: true,
+    isActive: true,
   });
+
+  const categoryOptions = useMemo(() => {
+    const set = new Set(SHOW_CATEGORIES);
+    (store.allShows || []).forEach((s) => {
+      if (s.category && s.category.toLowerCase() !== 'live tv') {
+        set.add(s.category);
+      }
+    });
+    return Array.from(set);
+  }, [store.allShows]);
 
   const categories = useMemo(() => {
     const set = new Set();
@@ -69,13 +92,34 @@ export function ShowsManager({ store, onNavigateToEpisodes, initialEditShow = nu
     });
   }, [store.allShows, search, selectedCategory]);
 
+  const orderReferenceShows = useMemo(() => {
+    const chosenCat =
+      formData.category === '__CUSTOM__'
+        ? customCategory.trim()
+        : formData.category;
+    const all = (store.allShows || []).filter((s) => s.id !== formData.id);
+    if (!chosenCat) return all;
+    const sameCat = all.filter(
+      (s) => (s.category || '').toLowerCase() === chosenCat.toLowerCase()
+    );
+    return sameCat.length > 0 ? sameCat : all;
+  }, [store.allShows, formData.id, formData.category, customCategory]);
+
   const handleOpenCreate = () => {
     setFormError('');
+    const defaultCat =
+      selectedCategory !== 'ALL' && selectedCategory.toLowerCase() !== 'live tv'
+        ? selectedCategory
+        : 'TV Shows';
+    const isKnown = categoryOptions.some(
+      (c) => c.toLowerCase() === defaultCat.toLowerCase()
+    );
+
     setFormData({
       id: `adc-show-${Date.now().toString(36)}`,
       title: '',
-      category: 'TV Shows',
-      contentType: 'tv',
+      category: isKnown ? defaultCat : '__CUSTOM__',
+      contentType: defaultCat.toLowerCase().includes('podcast') ? 'podcast' : 'tv',
       episodeGroupKey: '',
       image: '/images/hero/morning-brew-1920x864.png',
       backdrop: '/images/hero/morning-brew-1920x864.png',
@@ -91,18 +135,25 @@ export function ShowsManager({ store, onNavigateToEpisodes, initialEditShow = nu
       youtubeId: '',
       videoUrl: '',
       isOriginal: true,
+      isActive: true,
     });
+    setCustomCategory(isKnown ? '' : defaultCat);
+    setPlacement('top');
     setEditingShow(null);
     setIsModalOpen(true);
   };
 
   const handleOpenEdit = (show) => {
     setFormError('');
+    const rawCat = show.category || 'TV Shows';
+    const matchedCat = categoryOptions.find(
+      (c) => c.toLowerCase() === rawCat.toLowerCase()
+    );
     setEditingShow(show);
     setFormData({
       id: show.id,
       title: show.title || '',
-      category: show.category || 'TV Shows',
+      category: matchedCat || '__CUSTOM__',
       contentType: show.contentType || 'tv',
       episodeGroupKey: show.episodeGroupKey || resolveEpisodeGroupKey(show),
       image: show.image || '',
@@ -119,7 +170,10 @@ export function ShowsManager({ store, onNavigateToEpisodes, initialEditShow = nu
       youtubeId: show.youtubeId || '',
       videoUrl: show.videoUrl || '',
       isOriginal: Boolean(show.isOriginal),
+      isActive: show.isActive !== false,
     });
+    setCustomCategory(matchedCat ? '' : rawCat);
+    setPlacement('keep');
     setIsModalOpen(true);
   };
 
@@ -128,6 +182,14 @@ export function ShowsManager({ store, onNavigateToEpisodes, initialEditShow = nu
     setFormError('');
     if (!formData.title.trim()) {
       setFormError('Show title is required.');
+      return;
+    }
+    const resolvedCategory =
+      formData.category === '__CUSTOM__'
+        ? customCategory.trim()
+        : formData.category;
+    if (!resolvedCategory) {
+      setFormError('Please select or enter a show category.');
       return;
     }
     if (!isValidUrlOrEmpty(formData.videoUrl, false) || !isValidUrlOrEmpty(formData.image, true)) {
@@ -141,16 +203,51 @@ export function ShowsManager({ store, onNavigateToEpisodes, initialEditShow = nu
       autoThumbnail = `https://img.youtube.com/vi/${ytClean}/hqdefault.jpg`;
     }
 
-    upsertShow({
-      ...formData,
-      title: formData.title.trim(),
-      youtubeId: ytClean,
-      image: autoThumbnail || formData.image,
-      backdrop: formData.backdrop || autoThumbnail || formData.image,
-      poster: formData.poster || autoThumbnail || formData.image,
-    });
+    upsertShow(
+      {
+        ...formData,
+        title: formData.title.trim(),
+        category: resolvedCategory,
+        contentType: resolvedCategory.toLowerCase().includes('podcast')
+          ? 'podcast'
+          : formData.contentType || 'tv',
+        youtubeId: ytClean,
+        image: autoThumbnail || formData.image,
+        backdrop: formData.backdrop || autoThumbnail || formData.image,
+        poster: formData.poster || autoThumbnail || formData.image,
+        isActive: formData.isActive !== false,
+      },
+      placement
+    );
     setIsModalOpen(false);
-    if (onNotify) onNotify('success', `Saved show "${formData.title.trim()}"`);
+    if (onNotify) {
+      onNotify('success', `Saved "${formData.title.trim()}" into ${resolvedCategory}`);
+    }
+  };
+
+  const handleMoveShow = (showId, direction) => {
+    const visIdx = filteredShows.findIndex((s) => s.id === showId);
+    const swapVisIdx = direction === 'up' ? visIdx - 1 : visIdx + 1;
+    if (visIdx < 0 || swapVisIdx < 0 || swapVisIdx >= filteredShows.length) return;
+
+    const all = [...(store.allShows || [])];
+    const idxA = all.findIndex((s) => s.id === filteredShows[visIdx].id);
+    const idxB = all.findIndex((s) => s.id === filteredShows[swapVisIdx].id);
+    if (idxA < 0 || idxB < 0) return;
+
+    [all[idxA], all[idxB]] = [all[idxB], all[idxA]];
+    reorderShows(all);
+    if (onNotify) onNotify('success', `Moved "${filteredShows[visIdx].title}" ${direction}`);
+  };
+
+  const handleToggleActive = (show) => {
+    const nextActive = toggleShowActive(show.id);
+    if (onNotify) {
+      onNotify(
+        'info',
+        `"${show.title}" is now ${nextActive ? 'visible on the website' : 'disabled and hidden publicly'}`
+      );
+    }
   };
 
   const handleDelete = () => {
@@ -167,14 +264,14 @@ export function ShowsManager({ store, onNavigateToEpisodes, initialEditShow = nu
         <div>
           <h2 className="text-xl font-bold tracking-tight text-white">Shows &amp; Series Catalog</h2>
           <p className="text-xs text-neutral-400 mt-0.5">
-            Create, edit details, adjust media streaming links, and assign episodes.
+            Assign categories, reorder positions, disable temporarily, or manage episodes.
           </p>
         </div>
 
         <button
           type="button"
           onClick={handleOpenCreate}
-          className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-semibold text-xs flex items-center gap-2 transition-colors shrink-0 shadow-sm"
+          className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-semibold text-xs flex items-center gap-2 transition-colors shrink-0 shadow-sm whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
           <span>New Show / Title</span>
@@ -214,19 +311,26 @@ export function ShowsManager({ store, onNavigateToEpisodes, initialEditShow = nu
 
       {/* Grid of Shows */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-        {filteredShows.map((show) => {
+        {filteredShows.map((show, idx) => {
           const epKey = resolveEpisodeGroupKey(show);
           const episodeCount = (store.episodes?.[show.id] || store.episodes?.[epKey] || []).length;
+          const isDisabled = show.isActive === false;
           return (
             <div
               key={show.id}
-              className="bg-[#0E131C] border border-white/10 hover:border-white/20 rounded-xl overflow-hidden flex flex-col group transition-all"
+              className={`bg-[#0E131C] border rounded-xl overflow-hidden flex flex-col group transition-all ${
+                isDisabled
+                  ? 'border-amber-500/30 opacity-75'
+                  : 'border-white/10 hover:border-white/20'
+              }`}
             >
               <div className="relative aspect-video bg-neutral-900 overflow-hidden">
                 <img
                   src={show.image || '/images/hero/lifestyle-thumb.png'}
                   alt={show.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ${
+                    isDisabled ? 'grayscale-[55%] opacity-70' : ''
+                  }`}
                   onError={(e) => {
                     e.target.src = '/images/hero/lifestyle-thumb.png';
                   }}
@@ -234,12 +338,17 @@ export function ShowsManager({ store, onNavigateToEpisodes, initialEditShow = nu
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent pointer-events-none" />
 
                 <div className="absolute top-2 left-2 flex items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded bg-black/75 text-[10px] font-mono font-semibold text-neutral-200 border border-white/10 tabular-nums">
+                    #{idx + 1}
+                  </span>
                   <span className="px-2 py-0.5 rounded bg-black/70 text-[10px] font-mono font-medium text-white border border-white/10">
                     {show.rating || '13+'}
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-amber-500/90 text-[10px] font-mono font-bold text-neutral-950 tabular-nums">
-                    {show.matchScore || 98}%
-                  </span>
+                  {isDisabled && (
+                    <span className="px-2 py-0.5 rounded bg-neutral-900/95 text-[10px] font-semibold text-amber-400 border border-amber-500/40">
+                      Disabled
+                    </span>
+                  )}
                 </div>
 
                 <div className="absolute top-2 right-2">
@@ -256,10 +365,10 @@ export function ShowsManager({ store, onNavigateToEpisodes, initialEditShow = nu
                 </div>
 
                 <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between text-xs text-neutral-300">
-                  <span className="font-mono text-[11px] text-amber-300 font-medium">
+                  <span className="font-mono text-[11px] text-amber-300 font-medium truncate pr-2">
                     {show.category || 'TV Shows'}
                   </span>
-                  <span className="font-mono text-[11px] text-neutral-400 tabular-nums">
+                  <span className="font-mono text-[11px] text-neutral-400 tabular-nums shrink-0">
                     {show.year || 2026} · {show.duration || '45m'}
                   </span>
                 </div>
@@ -279,13 +388,43 @@ export function ShowsManager({ store, onNavigateToEpisodes, initialEditShow = nu
                   <button
                     type="button"
                     onClick={() => onNavigateToEpisodes(show.id)}
-                    className="text-xs text-neutral-400 hover:text-amber-300 flex items-center gap-1.5 transition-colors tabular-nums"
+                    className="text-xs text-neutral-400 hover:text-amber-300 flex items-center gap-1.5 transition-colors tabular-nums whitespace-nowrap"
                   >
                     <ListVideo className="w-3.5 h-3.5 text-amber-400" />
                     <span>{episodeCount} Episodes</span>
                   </button>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => handleMoveShow(show.id, 'up')}
+                      className="p-1.5 rounded-lg hover:bg-white/10 text-neutral-400 hover:text-white disabled:opacity-25 disabled:pointer-events-none transition-colors"
+                      title="Move Before Previous"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === filteredShows.length - 1}
+                      onClick={() => handleMoveShow(show.id, 'down')}
+                      className="p-1.5 rounded-lg hover:bg-white/10 text-neutral-400 hover:text-white disabled:opacity-25 disabled:pointer-events-none transition-colors"
+                      title="Move After Next"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleActive(show)}
+                      className={`p-1.5 rounded-lg transition-colors ${
+                        isDisabled
+                          ? 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25'
+                          : 'hover:bg-white/10 text-neutral-400 hover:text-amber-300'
+                      }`}
+                      title={isDisabled ? 'Enable on Website' : 'Disable on Website'}
+                    >
+                      {isDisabled ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleOpenEdit(show)}
@@ -361,17 +500,58 @@ export function ShowsManager({ store, onNavigateToEpisodes, initialEditShow = nu
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {/* Category Dropdown + Order / Placement Selector */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block font-medium text-neutral-300 mb-1">Category</label>
-                  <input
-                    type="text"
+                  <label className="block font-medium text-neutral-300 mb-1">Show Category *</label>
+                  <select
                     value={formData.category}
                     onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    placeholder="TV Shows, Podcasts, Comedy..."
                     className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white focus:outline-none focus:border-amber-500"
-                  />
+                  >
+                    {categoryOptions.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                    <option value="__CUSTOM__">+ Custom Category...</option>
+                  </select>
+                  {formData.category === '__CUSTOM__' && (
+                    <input
+                      type="text"
+                      value={customCategory}
+                      onChange={(e) => setCustomCategory(e.target.value)}
+                      placeholder="Enter custom category name..."
+                      className="mt-2 w-full px-3 py-2 bg-neutral-900 border border-amber-500/40 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                    />
+                  )}
                 </div>
+
+                <div>
+                  <label className="block font-medium text-neutral-300 mb-1">Order / Placement</label>
+                  <select
+                    value={placement}
+                    onChange={(e) => setPlacement(e.target.value)}
+                    className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                  >
+                    {editingShow && <option value="keep">Keep Current Position</option>}
+                    <option value="top">First in Row / Catalog (Top)</option>
+                    <option value="bottom">End of Row / Catalog</option>
+                    {orderReferenceShows.map((refShow) => (
+                      <option key={`before-${refShow.id}`} value={`before:${refShow.id}`}>
+                        Before: {refShow.title}
+                      </option>
+                    ))}
+                    {orderReferenceShows.map((refShow) => (
+                      <option key={`after-${refShow.id}`} value={`after:${refShow.id}`}>
+                        After: {refShow.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block font-medium text-neutral-300 mb-1">Duration</label>
                   <input
@@ -496,6 +676,16 @@ export function ShowsManager({ store, onNavigateToEpisodes, initialEditShow = nu
                   </select>
                 </div>
               </div>
+
+              <label className="flex items-center gap-2.5 pt-1 text-neutral-200 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={formData.isActive !== false}
+                  onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
+                  className="w-4 h-4 accent-amber-500 rounded"
+                />
+                <span>Visible &amp; active on the public website</span>
+              </label>
 
               {formError && (
                 <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-300 flex items-center gap-2">

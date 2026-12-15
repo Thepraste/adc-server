@@ -7,13 +7,16 @@ import { sanitizeMediaUrl } from '../utils/security';
 
 export function EventsView({ onPlayMovie, onOpenDetails, onShowToast }) {
   const store = useContentStore();
-  const slides = store.eventSlides && store.eventSlides.length > 0 ? store.eventSlides : DEFAULT_EVENT_SLIDES;
+  const baseSlides = store.eventSlides && store.eventSlides.length > 0 ? store.eventSlides : DEFAULT_EVENT_SLIDES;
+  const slides = baseSlides.filter((sl) => sl && sl.isActive !== false);
   const upcomingEvents = useMemo(() => {
     const base = store.events && store.events.length > 0 ? store.events : DEFAULT_UPCOMING_EVENTS;
-    return base.map((ev) => ({
-      ...ev,
-      movieRef: ev.movieRef || (ev.id === 'event-1' ? upcomingCrackUpComedyShows[0] : null),
-    }));
+    return base
+      .filter((ev) => ev && ev.isActive !== false)
+      .map((ev) => ({
+        ...ev,
+        movieRef: ev.movieRef || (ev.id === 'event-1' ? upcomingCrackUpComedyShows[0] : null),
+      }));
   }, [store.events]);
 
   const [activeCategory, setActiveCategory] = useState('All');

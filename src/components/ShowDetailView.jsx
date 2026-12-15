@@ -6,7 +6,7 @@ import {
   ChevronRight,
   Calendar,
 } from 'lucide-react';
-import { getShowEpisodes } from '../data/episodesData';
+import { useContentStore, getEpisodesForShow } from '../services/contentStore';
 import { LiveStreamPlayer } from './LiveStreamPlayer';
 
 export function ShowDetailView({
@@ -17,8 +17,15 @@ export function ShowDetailView({
   onStopRadio,
   isRadioPlaying = false,
 }) {
+  const store = useContentStore();
   const scrollContainerRef = useRef(null);
   const [isVideoPausedByRadio, setIsVideoPausedByRadio] = useState(false);
+
+  const activeShow = useMemo(() => {
+    if (!show) return null;
+    const pool = [...(store.allShows || []), ...(store.heroShows || []), ...(store.onNowShows || [])];
+    return pool.find((s) => s && s.id === show.id) || show;
+  }, [show, store.allShows, store.heroShows, store.onNowShows]);
 
   // When ShowDetailView opens: stop radio so show video plays
   useEffect(() => {
@@ -54,46 +61,50 @@ export function ShowDetailView({
     return () => window.removeEventListener('adc-stop-video-playback', handleStop);
   }, []);
 
-  // Retrieve all episodes for this show and sort strictly in DESCENDING order (latest first)
+  // Retrieve active episodes for this show in admin-configured order
   const episodes = useMemo(() => {
-    if (!show) return [];
-    const list = getShowEpisodes(show) || [];
-    return [...list].sort((a, b) => (b.episodeNumber || 0) - (a.episodeNumber || 0));
-  }, [show]);
+    if (!activeShow) return [];
+    return getEpisodesForShow(activeShow, { includeDisabled: false }) || [];
+  }, [activeShow, store.episodes]);
 
   const isMorningBrew = Boolean(
-    (show?.title || '').toLowerCase().includes('morning brew') ||
-    (show?.id || '').toLowerCase().includes('morning-brew') ||
-    (show?.category || '').toLowerCase().includes('morning brew')
+    (activeShow?.title || '').toLowerCase().includes('morning brew') ||
+    (activeShow?.id || '').toLowerCase().includes('morning-brew') ||
+    (activeShow?.category || '').toLowerCase().includes('morning brew')
   );
 
   const isDestinationCrossRiver = Boolean(
-    (show?.title || '').toLowerCase().includes('destination cross river') ||
-    (show?.id || '').toLowerCase().includes('destination-cross-river') ||
-    (show?.id || '').toLowerCase().includes('podcast-3')
+    (activeShow?.title || '').toLowerCase().includes('destination cross river') ||
+    (activeShow?.id || '').toLowerCase().includes('destination-cross-river') ||
+    (activeShow?.id || '').toLowerCase().includes('podcast-3')
   );
 
   const isComedyShow = Boolean(
-    (show?.category || '').toLowerCase().includes('comedy') ||
-    (show?.title || '').toLowerCase().includes('comedy') ||
-    (show?.title || '').toLowerCase().includes('crack up') ||
-    (show?.id || '').toLowerCase().includes('comedy') ||
-    (show?.id || '').toLowerCase().includes('crack-up')
+    (activeShow?.category || '').toLowerCase().includes('comedy') ||
+    (activeShow?.title || '').toLowerCase().includes('comedy') ||
+    (activeShow?.title || '').toLowerCase().includes('crack up') ||
+    (activeShow?.id || '').toLowerCase().includes('comedy') ||
+    (activeShow?.id || '').toLowerCase().includes('crack-up')
   );
 
   const noEpisodeTitling = Boolean(isMorningBrew || isDestinationCrossRiver || isComedyShow);
 
-  // Default active episode: The first one (or matching show youtubeId)
+  // Default active episode: Keep current if still valid, else match or first
   const [activeEpisode, setActiveEpisode] = useState(null);
 
   useEffect(() => {
     if (episodes && episodes.length > 0) {
-      const matched = episodes.find((e) => e.youtubeId === show.youtubeId || e.id === show.id);
-      setActiveEpisode(matched || episodes[0]);
+      setActiveEpisode((prev) => {
+        if (prev && episodes.some((e) => e.id === prev.id)) {
+          return episodes.find((e) => e.id === prev.id) || prev;
+        }
+        const matched = episodes.find((e) => e.youtubeId === activeShow?.youtubeId || e.id === activeShow?.id);
+        return matched || episodes[0];
+      });
     } else {
       setActiveEpisode(null);
     }
-  }, [show, episodes]);
+  }, [activeShow?.id, episodes]);
 
   // Horizontal slider navigation
   const scrollHorizontal = (direction) => {
@@ -106,9 +117,9 @@ export function ShowDetailView({
     }
   };
 
-  if (!show) return null;
+  if (!activeShow) return null;
 
-  const currentYoutubeId = activeEpisode?.youtubeId || show.youtubeId || 'BAhn-P035_M';
+  const currentYoutubeId = activeEpisode?.youtubeId || activeShow.youtubeId || 'BAhn-P035_M';
 
   return (
     <div className="w-full bg-[#070a0f] text-white min-h-screen pb-24 font-sans select-none animate-in fade-in duration-300">
@@ -129,7 +140,7 @@ export function ShowDetailView({
             <span className="hidden xs:inline text-neutral-500">Shows</span>
             <span className="hidden xs:inline text-neutral-600">/</span>
             <span className="font-extrabold text-white truncate max-w-[200px] sm:max-w-md">
-              {show.title}
+              {activeShow.title}
             </span>
           </div>
         </div>
@@ -146,8 +157,8 @@ export function ShowDetailView({
               {isVideoPausedByRadio ? (
                 <div className="relative w-full h-full flex items-center justify-center bg-black overflow-hidden group">
                   <img
-                    src={activeEpisode?.image || show.backdrop || show.image}
-                    alt={activeEpisode?.title || show.title}
+                    src={activeEpisode?.image || activeShow.backdrop || activeShow.image}
+                    alt={activeEpisode?.title || activeShow.title}
                     className="w-full h-full object-cover opacity-60"
                   />
                   <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex flex-col items-center justify-center gap-3 p-4 text-center">
@@ -169,12 +180,12 @@ export function ShowDetailView({
                 </div>
               ) : (
                 <LiveStreamPlayer
-                  key={currentYoutubeId}
-                  streamUrl={show.streamUrl}
+                  key={`${activeShow.id}-${activeEpisode?.id || 'main'}-${activeEpisode?.videoUrl || activeShow.streamUrl || ''}-${currentYoutubeId || ''}`}
+                  streamUrl={activeEpisode?.videoUrl || activeShow.streamUrl}
                   youtubeId={currentYoutubeId}
-                  title={activeEpisode ? `${show.title} - ${activeEpisode.title}` : show.title}
+                  title={activeEpisode ? `${activeShow.title} - ${activeEpisode.title}` : activeShow.title}
                   isLive={false}
-                  poster={activeEpisode?.image || show.backdrop || show.image}
+                  poster={activeEpisode?.image || activeShow.backdrop || activeShow.image}
                   className="w-full h-full"
                 />
               )}
@@ -200,7 +211,7 @@ export function ShowDetailView({
                 {/* Show Title */}
                 <div>
                   <h1 className="text-xl sm:text-2xl font-black text-white leading-tight">
-                    {show.title}
+                    {activeShow.title}
                   </h1>
                 </div>
 
@@ -229,14 +240,14 @@ export function ShowDetailView({
                   </div>
                 ) : (
                   <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
-                    {show.description}
+                    {activeShow.description}
                   </p>
                 )}
 
                 {/* Genre Tags */}
-                {show.genres && show.genres.length > 0 && (
+                {activeShow.genres && activeShow.genres.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-1">
-                    {show.genres.map((genre, idx) => (
+                    {activeShow.genres.map((genre, idx) => (
                       <span
                         key={idx}
                         className="text-[11px] font-semibold text-neutral-300 bg-neutral-800/80 px-2.5 py-1 rounded-full border border-neutral-700/60"
@@ -260,7 +271,7 @@ export function ShowDetailView({
               <h2 className="text-lg sm:text-xl md:text-2xl font-black text-white tracking-tight flex items-center gap-2.5">
                 <span>All Episodes</span>
                 <span className="text-xs font-bold text-neutral-400 bg-neutral-800/80 px-2.5 py-0.5 rounded-full border border-neutral-700">
-                  {episodes.length} Episodes • Latest First
+                  {episodes.length} Episodes
                 </span>
               </h2>
               <p className="text-xs text-neutral-400 mt-0.5">
@@ -335,7 +346,7 @@ export function ShowDetailView({
                       <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded shadow tracking-wider ${
                         isActive ? 'bg-red-600 text-white' : 'bg-black/80 text-white border border-white/20'
                       }`}>
-                        {idx === 0 ? 'LATEST • ' : ''}{noEpisodeTitling ? ep.title : `EPISODE ${ep.episodeNumber}`}
+                        {noEpisodeTitling ? ep.title : `EPISODE ${ep.episodeNumber}`}
                       </span>
                       <span className="bg-black/80 backdrop-blur-xs text-blue-200 text-[10px] font-mono font-bold px-2 py-0.5 rounded border border-white/10">
                         {ep.duration}

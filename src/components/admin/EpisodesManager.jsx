@@ -11,8 +11,17 @@ import {
   Clock,
   ExternalLink,
   AlertCircle,
+  ArrowUp,
+  ArrowDown,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
-import { upsertEpisode, deleteEpisode } from '../../services/contentStore';
+import {
+  upsertEpisode,
+  deleteEpisode,
+  reorderEpisodes,
+  toggleEpisodeActive,
+} from '../../services/contentStore';
 import { resolveEpisodeGroupKey } from '../../data/episodesData';
 import { extractYouTubeId, isValidUrlOrEmpty } from '../../utils/security';
 
@@ -46,15 +55,16 @@ export function EpisodesManager({ store, initialShowId = null, onNotify }) {
     return resolveEpisodeGroupKey(selectedShow);
   }, [selectedShow, store.episodes]);
 
+  // Preserve admin-defined order directly (no forced auto-sort override)
   const currentEpisodes = useMemo(() => {
-    const list = (store.episodes && store.episodes[showKey]) || [];
-    return [...list].sort((a, b) => (b.episodeNumber || 0) - (a.episodeNumber || 0));
+    return (store.episodes && store.episodes[showKey]) || [];
   }, [store.episodes, showKey]);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingEpisode, setEditingEpisode] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [formError, setFormError] = useState('');
+  const [placement, setPlacement] = useState('top');
 
   const [formData, setFormData] = useState({
     id: '',
@@ -66,6 +76,7 @@ export function EpisodesManager({ store, initialShowId = null, onNotify }) {
     image: '',
     description: '',
     airDate: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+    isActive: true,
   });
 
   const handleOpenCreate = () => {
@@ -75,6 +86,7 @@ export function EpisodesManager({ store, initialShowId = null, onNotify }) {
         : 1;
     setEditingEpisode(null);
     setFormError('');
+    setPlacement('top');
     setFormData({
       id: `ep-${Date.now().toString(36)}`,
       episodeNumber: nextEpNum,
@@ -85,6 +97,7 @@ export function EpisodesManager({ store, initialShowId = null, onNotify }) {
       image: '',
       description: '',
       airDate: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+      isActive: true,
     });
     setIsModalOpen(true);
   };
@@ -92,6 +105,7 @@ export function EpisodesManager({ store, initialShowId = null, onNotify }) {
   const handleOpenEdit = (ep) => {
     setEditingEpisode(ep);
     setFormError('');
+    setPlacement('keep');
     setFormData({
       id: ep.id,
       episodeNumber: ep.episodeNumber || 1,
@@ -102,6 +116,7 @@ export function EpisodesManager({ store, initialShowId = null, onNotify }) {
       image: ep.image || ep.backdrop || '',
       description: ep.description || '',
       airDate: ep.airDate || ep.publishedDate || '',
+      isActive: ep.isActive !== false,
     });
     setIsModalOpen(true);
   };
@@ -124,16 +139,41 @@ export function EpisodesManager({ store, initialShowId = null, onNotify }) {
       autoThumbnail = `https://img.youtube.com/vi/${ytClean}/hqdefault.jpg`;
     }
 
-    upsertEpisode(showKey, {
-      ...formData,
-      title: formData.title.trim(),
-      youtubeId: ytClean,
-      image: autoThumbnail || formData.image || selectedShow?.image || '',
-      backdrop: autoThumbnail || formData.image || selectedShow?.backdrop || '',
-    });
+    upsertEpisode(
+      showKey,
+      {
+        ...formData,
+        title: formData.title.trim(),
+        youtubeId: ytClean,
+        image: autoThumbnail || formData.image || selectedShow?.image || '',
+        backdrop: autoThumbnail || formData.image || selectedShow?.backdrop || '',
+        isActive: formData.isActive !== false,
+      },
+      placement
+    );
 
     setIsModalOpen(false);
     if (onNotify) onNotify('success', `Saved episode "${formData.title.trim()}"`);
+  };
+
+  const handleMoveEpisode = (index, direction) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= currentEpisodes.length) return;
+    const reordered = [...currentEpisodes];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(targetIdx, 0, moved);
+    reorderEpisodes(showKey, reordered);
+    if (onNotify) onNotify('success', `Moved "${moved.title}" ${direction < 0 ? 'up' : 'down'}`);
+  };
+
+  const handleToggleEpisode = (ep) => {
+    const nextActive = toggleEpisodeActive(showKey, ep.id);
+    if (onNotify) {
+      onNotify(
+        'info',
+        `"${ep.title}" is now ${nextActive ? 'visible on the website' : 'disabled and hidden publicly'}`
+      );
+    }
   };
 
   const handleDelete = () => {
@@ -150,14 +190,14 @@ export function EpisodesManager({ store, initialShowId = null, onNotify }) {
         <div>
           <h2 className="text-xl font-bold tracking-tight text-white">Episodes &amp; Streaming Library</h2>
           <p className="text-xs text-neutral-400 mt-0.5">
-            Add full episodes, YouTube streams, MP4/HLS videos, and descriptions for each show.
+            Reorder episodes, control visibility, and manage YouTube or MP4/HLS streams for each show.
           </p>
         </div>
 
         <button
           type="button"
           onClick={handleOpenCreate}
-          className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-semibold text-xs flex items-center gap-2 transition-colors shrink-0 shadow-sm"
+          className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-semibold text-xs flex items-center gap-2 transition-colors shrink-0 shadow-sm whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
           <span>Add Episode to Show</span>
@@ -217,91 +257,138 @@ export function EpisodesManager({ store, initialShowId = null, onNotify }) {
         </div>
 
         <div className="divide-y divide-white/5">
-          {currentEpisodes.map((ep) => (
-            <div
-              key={ep.id}
-              className="p-4 hover:bg-white/[0.02] flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors group"
-            >
-              <div className="flex items-start gap-4">
-                <div className="w-8 h-8 rounded-lg bg-neutral-900 border border-white/10 flex items-center justify-center font-mono font-bold text-xs text-amber-400 shrink-0 tabular-nums">
-                  {ep.episodeNumber || '—'}
-                </div>
-
-                <div className="relative w-24 h-16 rounded-lg bg-neutral-900 overflow-hidden border border-white/10 shrink-0">
-                  <img
-                    src={ep.image || ep.backdrop || selectedShow?.image || '/images/hero/lifestyle-thumb.png'}
-                    alt={ep.title}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                    onError={(e) => {
-                      e.target.src = '/images/hero/lifestyle-thumb.png';
-                    }}
-                  />
-                  <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                    <Play className="w-5 h-5 text-white fill-current" />
+          {currentEpisodes.map((ep, idx) => {
+            const isDisabled = ep.isActive === false;
+            return (
+              <div
+                key={ep.id}
+                className={`p-4 hover:bg-white/[0.02] flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors group ${
+                  isDisabled ? 'opacity-65 bg-amber-950/10' : ''
+                }`}
+              >
+                <div className="flex items-start gap-3.5">
+                  <div className="flex flex-col items-center gap-1 shrink-0">
+                    <span className="text-[10px] font-mono text-neutral-500 tabular-nums">#{idx + 1}</span>
+                    <div className="w-8 h-8 rounded-lg bg-neutral-900 border border-white/10 flex items-center justify-center font-mono font-bold text-xs text-amber-400 tabular-nums">
+                      {ep.episodeNumber || '—'}
+                    </div>
                   </div>
-                </div>
 
-                <div>
-                  <h4 className="font-semibold text-sm text-white line-clamp-1 group-hover:text-amber-400 transition-colors">
-                    {ep.title}
-                  </h4>
-                  <p className="text-xs text-neutral-400 line-clamp-2 mt-0.5 leading-relaxed">
-                    {ep.description || 'No episode description.'}
-                  </p>
-                  <div className="flex items-center gap-3 text-[11px] text-neutral-500 font-mono mt-1.5 tabular-nums">
-                    <span className="flex items-center gap-1">
-                      <Clock className="w-3 h-3 text-neutral-400" />
-                      <span>{ep.duration || '45m'}</span>
-                    </span>
-                    {(ep.airDate || ep.publishedDate) && (
+                  <div className="relative w-24 h-16 rounded-lg bg-neutral-900 overflow-hidden border border-white/10 shrink-0">
+                    <img
+                      src={ep.image || ep.backdrop || selectedShow?.image || '/images/hero/lifestyle-thumb.png'}
+                      alt={ep.title}
+                      className={`w-full h-full object-cover group-hover:scale-105 transition-transform ${
+                        isDisabled ? 'grayscale-[60%]' : ''
+                      }`}
+                      onError={(e) => {
+                        e.target.src = '/images/hero/lifestyle-thumb.png';
+                      }}
+                    />
+                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                      <Play className="w-5 h-5 text-white fill-current" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="font-semibold text-sm text-white line-clamp-1 group-hover:text-amber-400 transition-colors">
+                        {ep.title}
+                      </h4>
+                      {isDisabled && (
+                        <span className="px-2 py-0.5 rounded bg-neutral-900 text-[10px] font-semibold text-amber-400 border border-amber-500/40">
+                          Disabled
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-neutral-400 line-clamp-2 mt-0.5 leading-relaxed">
+                      {ep.description || 'No episode description.'}
+                    </p>
+                    <div className="flex items-center gap-3 text-[11px] text-neutral-500 font-mono mt-1.5 tabular-nums flex-wrap">
                       <span className="flex items-center gap-1">
-                        <Calendar className="w-3 h-3 text-neutral-400" />
-                        <span>{ep.airDate || ep.publishedDate}</span>
+                        <Clock className="w-3 h-3 text-neutral-400" />
+                        <span>{ep.duration || '45m'}</span>
                       </span>
-                    )}
-                    {ep.youtubeId ? (
-                      <span className="text-red-400 flex items-center gap-1">
-                        <Play className="w-3 h-3 fill-current" />
-                        <span>YT: {ep.youtubeId}</span>
-                      </span>
-                    ) : ep.videoUrl ? (
-                      <span className="text-cyan-400">Direct MP4</span>
-                    ) : null}
+                      {(ep.airDate || ep.publishedDate) && (
+                        <span className="flex items-center gap-1">
+                          <Calendar className="w-3 h-3 text-neutral-400" />
+                          <span>{ep.airDate || ep.publishedDate}</span>
+                        </span>
+                      )}
+                      {ep.youtubeId ? (
+                        <span className="text-red-400 flex items-center gap-1">
+                          <Play className="w-3 h-3 fill-current" />
+                          <span>YT: {ep.youtubeId}</span>
+                        </span>
+                      ) : ep.videoUrl ? (
+                        <span className="text-cyan-400">Direct MP4/HLS</span>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
-                {ep.youtubeId && (
-                  <a
-                    href={`https://www.youtube.com/watch?v=${ep.youtubeId}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="p-2 rounded-lg hover:bg-white/10 text-neutral-400 hover:text-white text-xs transition-colors"
-                    title="Watch on YouTube"
+                <div className="flex items-center gap-1 self-end sm:self-center shrink-0">
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => handleMoveEpisode(idx, -1)}
+                    className="p-2 rounded-lg hover:bg-white/10 text-neutral-400 hover:text-white disabled:opacity-25 disabled:pointer-events-none text-xs transition-colors"
+                    title="Move Before Previous"
                   >
-                    <ExternalLink className="w-4 h-4" />
-                  </a>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleOpenEdit(ep)}
-                  className="p-2 rounded-lg hover:bg-white/10 text-neutral-300 hover:text-white text-xs transition-colors"
-                  title="Edit Episode"
-                >
-                  <Edit2 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(ep)}
-                  className="p-2 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400 text-xs transition-colors"
-                  title="Delete Episode"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                    <ArrowUp className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === currentEpisodes.length - 1}
+                    onClick={() => handleMoveEpisode(idx, 1)}
+                    className="p-2 rounded-lg hover:bg-white/10 text-neutral-400 hover:text-white disabled:opacity-25 disabled:pointer-events-none text-xs transition-colors"
+                    title="Move After Next"
+                  >
+                    <ArrowDown className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleEpisode(ep)}
+                    className={`p-2 rounded-lg text-xs transition-colors ${
+                      isDisabled
+                        ? 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25'
+                        : 'hover:bg-white/10 text-neutral-400 hover:text-amber-300'
+                    }`}
+                    title={isDisabled ? 'Enable Episode' : 'Disable Episode'}
+                  >
+                    {isDisabled ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                  {ep.youtubeId && (
+                    <a
+                      href={`https://www.youtube.com/watch?v=${ep.youtubeId}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="p-2 rounded-lg hover:bg-white/10 text-neutral-400 hover:text-white text-xs transition-colors"
+                      title="Watch on YouTube"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(ep)}
+                    className="p-2 rounded-lg hover:bg-white/10 text-neutral-300 hover:text-white text-xs transition-colors"
+                    title="Edit Episode"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(ep)}
+                    className="p-2 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400 text-xs transition-colors"
+                    title="Delete Episode"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
 
           {currentEpisodes.length === 0 && (
             <div className="text-center py-12 p-6">
@@ -364,6 +451,33 @@ export function EpisodesManager({ store, initialShowId = null, onNotify }) {
                     className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white focus:outline-none focus:border-amber-500"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-medium text-neutral-300 mb-1">Order / Placement in Episode List</label>
+                <select
+                  value={placement}
+                  onChange={(e) => setPlacement(e.target.value)}
+                  className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                >
+                  {editingEpisode && <option value="keep">Keep Current Position</option>}
+                  <option value="top">First Episode (Top)</option>
+                  <option value="bottom">End of List</option>
+                  {currentEpisodes
+                    .filter((item) => item.id !== formData.id)
+                    .map((item) => (
+                      <option key={`before-${item.id}`} value={`before:${item.id}`}>
+                        Before: Ep {item.episodeNumber || '—'} — {item.title}
+                      </option>
+                    ))}
+                  {currentEpisodes
+                    .filter((item) => item.id !== formData.id)
+                    .map((item) => (
+                      <option key={`after-${item.id}`} value={`after:${item.id}`}>
+                        After: Ep {item.episodeNumber || '—'} — {item.title}
+                      </option>
+                    ))}
+                </select>
               </div>
 
               <div className="bg-neutral-900/70 p-4 rounded-xl border border-white/10 space-y-3">
@@ -457,6 +571,16 @@ export function EpisodesManager({ store, initialShowId = null, onNotify }) {
                   className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white focus:outline-none focus:border-amber-500 leading-relaxed"
                 />
               </div>
+
+              <label className="flex items-center gap-2.5 pt-1 text-neutral-200 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={formData.isActive !== false}
+                  onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
+                  className="w-4 h-4 accent-amber-500 rounded"
+                />
+                <span>Visible &amp; active on the public website</span>
+              </label>
 
               {formError && (
                 <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-300 flex items-center gap-2">

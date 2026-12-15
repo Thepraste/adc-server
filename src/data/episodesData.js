@@ -1083,9 +1083,10 @@ export function resolveEpisodeGroupKey(movie) {
     .replace(/^-+|-+$/g, '');
 }
 
-// Helper: Retrieves episodes for any show, sorted strictly in DESCENDING order (latest episode first)
-export function getShowEpisodes(movie) {
+// Helper: Retrieves episodes for any show, preserving admin display order while excluding disabled episodes by default
+export function getShowEpisodes(movie, options = {}) {
   if (!movie) return [];
+  const { includeDisabled = false } = options || {};
 
   const canonicalKey = resolveEpisodeGroupKey(movie);
 
@@ -1096,11 +1097,15 @@ export function getShowEpisodes(movie) {
       if (raw) {
         const store = JSON.parse(raw);
         if (store && store.episodes) {
-          const dynamicList =
+          const rawDynamic =
             (store.episodes[movie.id] && store.episodes[movie.id].length > 0 && store.episodes[movie.id]) ||
             (store.episodes[canonicalKey] && store.episodes[canonicalKey].length > 0 && store.episodes[canonicalKey]);
 
-          if (dynamicList) {
+          if (rawDynamic) {
+            const dynamicList = includeDisabled
+              ? rawDynamic
+              : rawDynamic.filter((ep) => ep.isActive !== false);
+
             if (canonicalKey === 'crack-up-comedy') {
               const matched = dynamicList.find(
                 (ep) => ep.youtubeId === movie.youtubeId || ep.id === movie.id
@@ -1173,7 +1178,6 @@ export function getShowEpisodes(movie) {
     ];
   }
 
-  // Ensure episodes are ALWAYS sorted descending (latest episode first)
   return [...list].sort((a, b) => (b.episodeNumber || 0) - (a.episodeNumber || 0));
 }
 

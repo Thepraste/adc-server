@@ -10,8 +10,15 @@ import {
   X,
   Check,
   AlertCircle,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
-import { upsertHeroBanner, deleteHeroBanner, reorderHeroBanners } from '../../services/contentStore';
+import {
+  upsertHeroBanner,
+  deleteHeroBanner,
+  reorderHeroBanners,
+  toggleHeroBannerActive,
+} from '../../services/contentStore';
 import { extractYouTubeId, isValidUrlOrEmpty } from '../../utils/security';
 
 export function HeroManager({ store, onNotify }) {
@@ -20,6 +27,7 @@ export function HeroManager({ store, onNotify }) {
   const [editingBanner, setEditingBanner] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [formError, setFormError] = useState('');
+  const [placement, setPlacement] = useState('top');
 
   const [formData, setFormData] = useState({
     id: '',
@@ -37,11 +45,13 @@ export function HeroManager({ store, onNotify }) {
     director: 'ADC Broadcast Studio',
     starring: 'Coco, Mimi',
     genres: 'Morning Talk Show, Current Affairs',
+    isActive: true,
   });
 
   const handleOpenCreate = () => {
     setFormError('');
     setEditingBanner(null);
+    setPlacement('top');
     setFormData({
       id: `hero-${Date.now().toString(36)}`,
       title: '',
@@ -58,6 +68,7 @@ export function HeroManager({ store, onNotify }) {
       director: 'ADC Productions',
       starring: '',
       genres: 'Diaspora, Entertainment',
+      isActive: true,
     });
     setIsModalOpen(true);
   };
@@ -65,6 +76,7 @@ export function HeroManager({ store, onNotify }) {
   const handleOpenEdit = (banner) => {
     setFormError('');
     setEditingBanner(banner);
+    setPlacement('keep');
     setFormData({
       id: banner.id,
       title: banner.title || '',
@@ -81,6 +93,7 @@ export function HeroManager({ store, onNotify }) {
       director: banner.director || '',
       starring: Array.isArray(banner.starring) ? banner.starring.join(', ') : banner.starring || '',
       genres: Array.isArray(banner.genres) ? banner.genres.join(', ') : banner.genres || '',
+      isActive: banner.isActive !== false,
     });
     setIsModalOpen(true);
   };
@@ -103,14 +116,18 @@ export function HeroManager({ store, onNotify }) {
       autoImage = `https://img.youtube.com/vi/${ytClean}/maxresdefault.jpg`;
     }
 
-    upsertHeroBanner({
-      ...formData,
-      title: formData.title.trim(),
-      youtubeId: ytClean,
-      image: autoImage || formData.image,
-      backdrop: autoImage || formData.backdrop || formData.image,
-      poster: autoImage || formData.poster || formData.image,
-    });
+    upsertHeroBanner(
+      {
+        ...formData,
+        title: formData.title.trim(),
+        youtubeId: ytClean,
+        image: autoImage || formData.image,
+        backdrop: autoImage || formData.backdrop || formData.image,
+        poster: autoImage || formData.poster || formData.image,
+        isActive: formData.isActive !== false,
+      },
+      placement
+    );
     setIsModalOpen(false);
     if (onNotify) onNotify('success', `Saved hero slide "${formData.title.trim()}"`);
   };
@@ -123,6 +140,16 @@ export function HeroManager({ store, onNotify }) {
     reordered.splice(targetIndex, 0, moved);
     reorderHeroBanners(reordered);
     if (onNotify) onNotify('success', 'Hero carousel order updated');
+  };
+
+  const handleToggleActive = (banner) => {
+    const nextActive = toggleHeroBannerActive(banner.id);
+    if (onNotify) {
+      onNotify(
+        'info',
+        `"${banner.title}" is now ${nextActive ? 'visible on the homepage' : 'disabled and hidden publicly'}`
+      );
+    }
   };
 
   const handleDelete = () => {
@@ -142,14 +169,14 @@ export function HeroManager({ store, onNotify }) {
             <span>Hero Showcase &amp; Spotlight Banners</span>
           </h2>
           <p className="text-xs text-neutral-400 mt-0.5">
-            Manage the top featured slider seen by visitors on the homepage.
+            Reorder top featured slides, disable temporarily, or update trailers.
           </p>
         </div>
 
         <button
           type="button"
           onClick={handleOpenCreate}
-          className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-semibold text-xs flex items-center gap-2 transition-colors shrink-0 shadow-sm"
+          className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-semibold text-xs flex items-center gap-2 transition-colors shrink-0 shadow-sm whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
           <span>Add Hero Spotlight</span>
@@ -157,101 +184,128 @@ export function HeroManager({ store, onNotify }) {
       </div>
 
       <div className="space-y-4">
-        {heroList.map((banner, index) => (
-          <div
-            key={banner.id}
-            className="bg-[#0E131C] border border-white/10 hover:border-white/20 rounded-2xl overflow-hidden flex flex-col md:flex-row items-stretch transition-all group"
-          >
-            <div className="bg-neutral-900/60 p-3 sm:p-4 flex md:flex-col items-center justify-between md:justify-center gap-2 border-b md:border-b-0 md:border-r border-white/10 shrink-0">
-              <span className="font-mono text-xs font-bold text-neutral-400 tabular-nums">#{index + 1}</span>
-              <div className="flex md:flex-col gap-1">
-                <button
-                  type="button"
-                  disabled={index === 0}
-                  onClick={() => handleMove(index, -1)}
-                  className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 disabled:opacity-30 disabled:pointer-events-none text-neutral-300 hover:text-white transition-colors"
-                  title="Move Up"
-                >
-                  <ArrowUp className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={index === heroList.length - 1}
-                  onClick={() => handleMove(index, 1)}
-                  className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 disabled:opacity-30 disabled:pointer-events-none text-neutral-300 hover:text-white transition-colors"
-                  title="Move Down"
-                >
-                  <ArrowDown className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="relative w-full md:w-72 aspect-video bg-neutral-900 shrink-0 overflow-hidden">
-              <img
-                src={banner.backdrop || banner.image || '/images/hero/morning-brew-1920x864.png'}
-                alt={banner.title}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                onError={(e) => {
-                  e.target.src = '/images/hero/morning-brew-1920x864.png';
-                }}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent pointer-events-none" />
-              <div className="absolute bottom-2 left-2 flex items-center gap-1.5 text-[10px] font-mono tabular-nums">
-                <span className="px-2 py-0.5 rounded bg-amber-500 text-neutral-950 font-bold">
-                  {banner.matchScore || 98}% MATCH
-                </span>
-                <span className="px-1.5 py-0.5 rounded bg-black/70 text-white border border-white/10">
-                  {banner.rating || '13+'}
-                </span>
-              </div>
-            </div>
-
-            <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center gap-2 text-xs font-mono text-amber-400">
-                  <span>{banner.category || 'Spotlight'}</span>
-                  <span>·</span>
-                  <span className="text-neutral-500 tabular-nums">{banner.duration || '45m'}</span>
+        {heroList.map((banner, index) => {
+          const isDisabled = banner.isActive === false;
+          return (
+            <div
+              key={banner.id}
+              className={`bg-[#0E131C] border rounded-2xl overflow-hidden flex flex-col md:flex-row items-stretch transition-all group ${
+                isDisabled
+                  ? 'border-amber-500/30 opacity-75'
+                  : 'border-white/10 hover:border-white/20'
+              }`}
+            >
+              <div className="bg-neutral-900/60 p-3 sm:p-4 flex md:flex-col items-center justify-between md:justify-center gap-2 border-b md:border-b-0 md:border-r border-white/10 shrink-0">
+                <span className="font-mono text-xs font-bold text-neutral-400 tabular-nums">#{index + 1}</span>
+                <div className="flex md:flex-col gap-1">
+                  <button
+                    type="button"
+                    disabled={index === 0}
+                    onClick={() => handleMove(index, -1)}
+                    className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 disabled:opacity-30 disabled:pointer-events-none text-neutral-300 hover:text-white transition-colors"
+                    title="Move Up"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={index === heroList.length - 1}
+                    onClick={() => handleMove(index, 1)}
+                    className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 disabled:opacity-30 disabled:pointer-events-none text-neutral-300 hover:text-white transition-colors"
+                    title="Move Down"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <h3 className="text-base sm:text-lg font-bold text-white mt-1 group-hover:text-amber-400 transition-colors">
-                  {banner.title}
-                </h3>
-                <p className="text-xs text-neutral-400 mt-1 line-clamp-2 leading-relaxed">
-                  {banner.description || 'No hero description provided.'}
-                </p>
+              </div>
 
-                {banner.youtubeId && (
-                  <div className="mt-2 text-[11px] font-mono text-red-400 flex items-center gap-1">
-                    <Play className="w-3 h-3 fill-current" />
-                    <span>YouTube Trailer: {banner.youtubeId}</span>
+              <div className="relative w-full md:w-72 aspect-video bg-neutral-900 shrink-0 overflow-hidden">
+                <img
+                  src={banner.backdrop || banner.image || '/images/hero/morning-brew-1920x864.png'}
+                  alt={banner.title}
+                  className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ${
+                    isDisabled ? 'grayscale-[60%] opacity-70' : ''
+                  }`}
+                  onError={(e) => {
+                    e.target.src = '/images/hero/morning-brew-1920x864.png';
+                  }}
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent pointer-events-none" />
+                <div className="absolute bottom-2 left-2 flex items-center gap-1.5 text-[10px] font-mono tabular-nums">
+                  <span className="px-2 py-0.5 rounded bg-amber-500 text-neutral-950 font-bold">
+                    {banner.matchScore || 98}% MATCH
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-black/70 text-white border border-white/10">
+                    {banner.rating || '13+'}
+                  </span>
+                  {isDisabled && (
+                    <span className="px-2 py-0.5 rounded bg-neutral-900 text-amber-400 border border-amber-500/40 font-sans font-semibold">
+                      Disabled
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center gap-2 text-xs font-mono text-amber-400">
+                    <span>{banner.category || 'Spotlight'}</span>
+                    <span>·</span>
+                    <span className="text-neutral-500 tabular-nums">{banner.duration || '45m'}</span>
                   </div>
-                )}
-              </div>
+                  <h3 className="text-base sm:text-lg font-bold text-white mt-1 group-hover:text-amber-400 transition-colors">
+                    {banner.title}
+                  </h3>
+                  <p className="text-xs text-neutral-400 mt-1 line-clamp-2 leading-relaxed">
+                    {banner.description || 'No hero description provided.'}
+                  </p>
 
-              <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between">
-                <span className="text-[11px] text-neutral-500 font-mono">ID: {banner.id}</span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEdit(banner)}
-                    className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                    <span>Edit Slide</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(banner)}
-                    className="p-1.5 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400 transition-colors"
-                    title="Remove Slide"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {banner.youtubeId && (
+                    <div className="mt-2 text-[11px] font-mono text-red-400 flex items-center gap-1">
+                      <Play className="w-3 h-3 fill-current" />
+                      <span>YouTube Trailer: {banner.youtubeId}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-neutral-500 font-mono">ID: {banner.id}</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleActive(banner)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                        isDisabled
+                          ? 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 border border-amber-500/30'
+                          : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-amber-300'
+                      }`}
+                      title={isDisabled ? 'Enable on Homepage' : 'Disable on Homepage'}
+                    >
+                      {isDisabled ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      <span>{isDisabled ? 'Enable' : 'Disable'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(banner)}
+                      className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                      <span>Edit Slide</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(banner)}
+                      className="p-1.5 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400 transition-colors"
+                      title="Remove Slide"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {isModalOpen && (
@@ -292,6 +346,33 @@ export function HeroManager({ store, onNotify }) {
                     className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white focus:outline-none focus:border-amber-500"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-medium text-neutral-300 mb-1">Carousel Order / Placement</label>
+                <select
+                  value={placement}
+                  onChange={(e) => setPlacement(e.target.value)}
+                  className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                >
+                  {editingBanner && <option value="keep">Keep Current Slide Position</option>}
+                  <option value="top">First Slide (Top)</option>
+                  <option value="bottom">End of Carousel</option>
+                  {heroList
+                    .filter((b) => b.id !== formData.id)
+                    .map((b) => (
+                      <option key={`before-${b.id}`} value={`before:${b.id}`}>
+                        Before: {b.title}
+                      </option>
+                    ))}
+                  {heroList
+                    .filter((b) => b.id !== formData.id)
+                    .map((b) => (
+                      <option key={`after-${b.id}`} value={`after:${b.id}`}>
+                        After: {b.title}
+                      </option>
+                    ))}
+                </select>
               </div>
 
               <div className="bg-neutral-900/70 p-4 rounded-xl border border-white/10 space-y-3">
@@ -392,6 +473,16 @@ export function HeroManager({ store, onNotify }) {
                   </select>
                 </div>
               </div>
+
+              <label className="flex items-center gap-2.5 pt-1 text-neutral-200 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={formData.isActive !== false}
+                  onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
+                  className="w-4 h-4 accent-amber-500 rounded"
+                />
+                <span>Visible &amp; active in Homepage Hero Carousel</span>
+              </label>
 
               {formError && (
                 <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-300 flex items-center gap-2">

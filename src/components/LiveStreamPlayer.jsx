@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { AlertCircle, RefreshCw, Tv, ExternalLink } from 'lucide-react';
+import { extractYouTubeId } from '../utils/security';
 
 export function LiveStreamPlayer({
   streamUrl,
@@ -11,14 +12,42 @@ export function LiveStreamPlayer({
   className = '',
 }) {
   const videoRef = useRef(null);
+  const iframeRef = useRef(null);
+  const captionTimersRef = useRef([]);
   const hlsRef = useRef(null);
+  const loadingRef = useRef(true);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState(null);
   const [retryKey, setRetryKey] = useState(0);
   const [useFallback, setUseFallback] = useState(false);
   const networkErrorCount = useRef(0);
 
-  const isHls = Boolean(!useFallback && streamUrl && (streamUrl.includes('.m3u8') || streamUrl.includes('playlist')));
+  const setLoadingState = (val) => {
+    loadingRef.current = val;
+    setIsLoading(val);
+  };
+
+  const streamYoutubeId = streamUrl ? extractYouTubeId(streamUrl) : '';
+  const isDirectVideo = Boolean(
+    !useFallback &&
+    streamUrl &&
+    /\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(streamUrl)
+  );
+  const isHls = Boolean(
+    !useFallback &&
+    !streamYoutubeId &&
+    !isDirectVideo &&
+    streamUrl &&
+    (streamUrl.includes('.m3u8') || streamUrl.includes('playlist') || streamUrl.includes('/hls/'))
+  );
+
+  // Reset fallback and error state whenever the source changes
+  useEffect(() => {
+    setUseFallback(false);
+    setErrorMsg(null);
+    networkErrorCount.current = 0;
+    setLoadingState(Boolean(isHls || isDirectVideo));
+  }, [streamUrl, youtubeId]);
 
   useEffect(() => {
     const handleStop = () => {
@@ -32,23 +61,31 @@ export function LiveStreamPlayer({
     return () => window.removeEventListener('adc-stop-video-playback', handleStop);
   }, []);
 
+  // Cleanup any pending caption-disable timers on unmount or source change
+  useEffect(() => {
+    return () => {
+      captionTimersRef.current.forEach((t) => clearTimeout(t));
+      captionTimersRef.current = [];
+    };
+  }, [streamUrl, youtubeId, useFallback]);
+
   useEffect(() => {
     if (!isHls || !streamUrl) {
-      setIsLoading(false);
+      setLoadingState(false);
       return;
     }
 
     const video = videoRef.current;
     if (!video) return;
 
-    setIsLoading(true);
+    setLoadingState(true);
     setErrorMsg(null);
     networkErrorCount.current = 0;
 
     // Timeout safety net in case stream hangs or cert handshake is blocked
     const loadTimeout = setTimeout(() => {
-      if (isLoading) {
-        setIsLoading(false);
+      if (loadingRef.current) {
+        setLoadingState(false);
         setErrorMsg('Connecting took longer than expected. You can retry or switch to the ADC live backup broadcast.');
       }
     }, 7000);
@@ -74,11 +111,10 @@ export function LiveStreamPlayer({
 
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         clearTimeout(loadTimeout);
-        setIsLoading(false);
+        setLoadingState(false);
         const playPromise = video.play();
         if (playPromise !== undefined) {
           playPromise.catch(() => {
-            // Autoplay with audio was blocked, try muted
             video.muted = true;
             video.play().catch(() => {});
           });
@@ -95,8 +131,8 @@ export function LiveStreamPlayer({
                 hls.startLoad();
               } else {
                 clearTimeout(loadTimeout);
-                setIsLoading(false);
-                setErrorMsg('CRBC live feed server is temporarily unreachable. You can switch to the ADC backup broadcast or retry.');
+                setLoadingState(false);
+                setErrorMsg(`${title} live feed server is temporarily unreachable. You can switch to the ADC backup broadcast or retry.`);
                 hls.destroy();
               }
               break;
@@ -106,14 +142,13 @@ export function LiveStreamPlayer({
             default:
               clearTimeout(loadTimeout);
               setErrorMsg('Live feed is momentarily reconnecting.');
-              setIsLoading(false);
+              setLoadingState(false);
               hls.destroy();
               break;
           }
         }
       });
 
-      // When live broadcast is played after being paused, jump immediately to live edge in current time
       const handleSyncOnPlay = () => {
         if (!isLive) return;
         try {
@@ -144,11 +179,10 @@ export function LiveStreamPlayer({
         }
       };
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      // Native Safari / iOS HLS support
       video.src = streamUrl;
       const onLoaded = () => {
         clearTimeout(loadTimeout);
-        setIsLoading(false);
+        setLoadingState(false);
         video.play().catch(() => {
           video.muted = true;
           video.play().catch(() => {});
@@ -156,7 +190,7 @@ export function LiveStreamPlayer({
       };
       const onError = () => {
         clearTimeout(loadTimeout);
-        setIsLoading(false);
+        setLoadingState(false);
         setErrorMsg('Unable to load live video stream.');
       };
 
@@ -186,23 +220,64 @@ export function LiveStreamPlayer({
       };
     } else {
       clearTimeout(loadTimeout);
-      setIsLoading(false);
+      setLoadingState(false);
       setErrorMsg('HLS video playback is not natively supported on this browser.');
     }
-  }, [streamUrl, isHls, retryKey, useFallback]);
+  }, [streamUrl, isHls, retryKey, useFallback, isLive, title]);
 
   const handleRetry = () => {
     setUseFallback(false);
+    setErrorMsg(null);
     setRetryKey((prev) => prev + 1);
   };
 
   const handleSwitchToFallback = () => {
     setUseFallback(true);
     setErrorMsg(null);
-    setIsLoading(false);
+    setLoadingState(false);
   };
 
-  // If using HLS player
+  // Direct MP4 / WebM / OGG stream
+  if (isDirectVideo && !useFallback) {
+    return (
+      <div className={`relative w-full h-full bg-black flex items-center justify-center overflow-hidden ${className}`}>
+        <video
+          ref={videoRef}
+          key={streamUrl}
+          src={streamUrl}
+          controls
+          autoPlay
+          playsInline
+          poster={poster}
+          onCanPlay={() => setLoadingState(false)}
+          onError={() => {
+            setLoadingState(false);
+            setErrorMsg(`Unable to load direct video feed for ${title}.`);
+          }}
+          className="w-full h-full object-contain bg-black"
+          title={title}
+        />
+        {errorMsg && (
+          <div className="absolute inset-0 bg-black/90 flex flex-col items-center justify-center p-6 text-center z-20 space-y-3">
+            <AlertCircle className="w-8 h-8 text-red-400" />
+            <p className="text-xs text-neutral-300 max-w-md">{errorMsg}</p>
+            {(youtubeId || streamYoutubeId) && (
+              <button
+                type="button"
+                onClick={handleSwitchToFallback}
+                className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 cursor-pointer"
+              >
+                <Tv className="w-3.5 h-3.5" />
+                <span>Switch to Backup Broadcast</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // HLS Player
   if (isHls && !useFallback) {
     return (
       <div className={`relative w-full h-full bg-black flex items-center justify-center overflow-hidden ${className}`}>
@@ -215,7 +290,6 @@ export function LiveStreamPlayer({
           title={title}
         />
 
-        {/* Loading Spinner */}
         {isLoading && (
           <div className="absolute inset-0 bg-black/75 flex flex-col items-center justify-center gap-3 z-10 pointer-events-none">
             <div className="w-10 h-10 border-3 border-blue-500 border-t-transparent rounded-full animate-spin" />
@@ -225,7 +299,6 @@ export function LiveStreamPlayer({
           </div>
         )}
 
-        {/* Error / Fallback Overlay */}
         {errorMsg && (
           <div className="absolute inset-0 bg-black/90 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center z-20 space-y-3">
             <div className="w-12 h-12 rounded-full bg-red-950/80 border border-red-500/40 flex items-center justify-center text-red-400">
@@ -272,22 +345,56 @@ export function LiveStreamPlayer({
     );
   }
 
-  // Fallback to YouTube iframe embed
-  const currentVideoId = youtubeId || 'BAhn-P035_M';
+  // Fallback to YouTube iframe embed (with closed captions turned off by default)
+  const cleanYoutubeId = youtubeId ? (extractYouTubeId(youtubeId) || youtubeId) : '';
+  const currentVideoId = cleanYoutubeId || streamYoutubeId || 'BAhn-P035_M';
+  const originParam =
+    typeof window !== 'undefined' && window.location?.origin
+      ? `&origin=${encodeURIComponent(window.location.origin)}`
+      : '';
+  const commonYtParams = `autoplay=1&rel=0&cc_load_policy=0&iv_load_policy=3&playsinline=1&enablejsapi=1${originParam}`;
   const embedUrl = currentVideoId === 'live'
-    ? `https://www.youtube-nocookie.com/embed/live_stream?channel=UCh59LoeUVvZkh10okzwxIjQ&autoplay=1&rel=0`
-    : `https://www.youtube-nocookie.com/embed/${currentVideoId}?autoplay=1&rel=0`;
+    ? `https://www.youtube-nocookie.com/embed/live_stream?channel=UCh59LoeUVvZkh10okzwxIjQ&${commonYtParams}`
+    : `https://www.youtube-nocookie.com/embed/${currentVideoId}?${commonYtParams}`;
+
+  const sendDisableCaptionsCommands = () => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    const cmds = [
+      { event: 'listening', id: 1 },
+      { event: 'command', func: 'setOption', args: ['captions', 'track', {}] },
+      { event: 'command', func: 'setOption', args: ['cc', 'track', {}] },
+      { event: 'command', func: 'unloadModule', args: ['captions'] },
+      { event: 'command', func: 'unloadModule', args: ['cc'] },
+    ];
+    cmds.forEach((cmd) => {
+      try {
+        win.postMessage(JSON.stringify(cmd), '*');
+      } catch (_) {}
+    });
+  };
+
+  const handleIframeLoad = () => {
+    captionTimersRef.current.forEach((t) => clearTimeout(t));
+    sendDisableCaptionsCommands();
+    captionTimersRef.current = [350, 1000, 2200].map((delay) =>
+      setTimeout(() => sendDisableCaptionsCommands(), delay)
+    );
+  };
 
   return (
     <div className={`relative w-full h-full bg-black flex items-center justify-center overflow-hidden ${className}`}>
       <iframe
+        ref={iframeRef}
+        key={embedUrl}
         src={embedUrl}
         title={title}
+        onLoad={handleIframeLoad}
         className="w-full h-full border-0"
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
         allowFullScreen
       />
-      {useFallback && streamUrl && (
+      {useFallback && streamUrl && !streamYoutubeId && (
         <div className="absolute top-2 right-2 z-30">
           <button
             type="button"
@@ -295,7 +402,7 @@ export function LiveStreamPlayer({
             className="px-2.5 py-1 bg-black/80 hover:bg-black text-[11px] text-blue-300 hover:text-white rounded border border-blue-500/40 backdrop-blur-xs flex items-center gap-1 font-semibold cursor-pointer shadow"
           >
             <RefreshCw className="w-3 h-3" />
-            <span>Try HLS Stream</span>
+            <span>Try Direct Stream</span>
           </button>
         </div>
       )}

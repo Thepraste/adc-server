@@ -12,9 +12,12 @@ import {
   SlidersHorizontal,
   Search,
   X,
+  Link2,
+  Check,
 } from 'lucide-react';
 import { RADIO_STATIONS } from '../data/radioData';
 import { useContentStore } from '../services/contentStore';
+import { copyTextToClipboard } from '../utils/clipboard';
 
 export function RadioView({
   currentStation,
@@ -24,10 +27,28 @@ export function RadioView({
   onShowToast,
 }) {
   const store = useContentStore();
-  const stationsList = store.radioStations && store.radioStations.length > 0 ? store.radioStations : RADIO_STATIONS;
+  const baseStations = store.radioStations && store.radioStations.length > 0 ? store.radioStations : RADIO_STATIONS;
+  const stationsList = baseStations.filter((s) => s && s.isLive !== false && s.isActive !== false);
 
   const [selectedFilter, setSelectedFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [copiedStationId, setCopiedStationId] = useState(null);
+
+  const handleCopyStationLink = async (station, e) => {
+    if (e) e.stopPropagation();
+    if (!station?.id || typeof window === 'undefined') return;
+    const url = `${window.location.origin}/radio/${encodeURIComponent(station.id)}`;
+    const ok = await copyTextToClipboard(url);
+    if (ok) {
+      setCopiedStationId(station.id);
+      setTimeout(() => {
+        setCopiedStationId((curr) => (curr === station.id ? null : curr));
+      }, 2200);
+      if (onShowToast) {
+        onShowToast(`Copied direct link for ${station.name}`);
+      }
+    }
+  };
 
   const categories = ['All', 'Calabar & Regional', 'Music & Hits', 'News & Talk', 'Lagos', 'Sports'];
 
@@ -52,8 +73,8 @@ export function RadioView({
     return matchesFilter && matchesSearch;
   });
 
-  const featuredStation = stationsList[0] || RADIO_STATIONS[0];
-  const isFeaturedPlaying = currentStation?.id === featuredStation?.id && isPlaying;
+  const featuredStation = stationsList[0] || null;
+  const isFeaturedPlaying = featuredStation && currentStation?.id === featuredStation.id && isPlaying;
 
   return (
     <div className="w-full bg-[#05080e] text-white min-h-screen pb-32 font-sans select-none animate-in fade-in duration-300">
@@ -95,64 +116,66 @@ export function RadioView({
             </div>
 
             {/* Featured Station Highlight Card */}
-            <div className="bg-gradient-to-br from-[#12365e] to-[#0a182a] border border-blue-400/30 rounded-2xl p-5 sm:p-6 shadow-2xl lg:w-[420px] flex-shrink-0 space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-red-600 text-white flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                  <span>STATION OF THE DAY</span>
-                </span>
-                <span className="text-xs font-mono font-bold text-blue-200">
-                  {featuredStation.frequency}
-                </span>
-              </div>
+            {featuredStation && (
+              <div className="bg-gradient-to-br from-[#12365e] to-[#0a182a] border border-blue-400/30 rounded-2xl p-5 sm:p-6 shadow-2xl lg:w-[420px] flex-shrink-0 space-y-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-red-600 text-white flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                    <span>STATION OF THE DAY</span>
+                  </span>
+                  <span className="text-xs font-mono font-bold text-blue-200">
+                    {featuredStation.frequency}
+                  </span>
+                </div>
 
-              <div className="flex items-center gap-4">
-                <div
-                  className="w-12 h-12 rounded-xl flex items-center justify-center font-black shadow-lg border border-white/20 bg-gradient-to-br from-neutral-800 to-black p-2 flex-shrink-0"
-                  style={{ borderColor: featuredStation.accentColor }}
+                <div className="flex items-center gap-4">
+                  <div
+                    className="w-12 h-12 rounded-xl flex items-center justify-center font-black shadow-lg border border-white/20 bg-gradient-to-br from-neutral-800 to-black p-2 flex-shrink-0"
+                    style={{ borderColor: featuredStation.accentColor }}
+                  >
+                    <Radio className="w-6 h-6 text-[#00a8e1]" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-lg font-black text-white truncate">
+                      {featuredStation.name}
+                    </h3>
+                    <p className="text-sm text-blue-200 font-semibold flex items-center gap-1.5 mt-0.5">
+                      <MapPin className="w-3.5 h-3.5 text-red-400 flex-shrink-0" />
+                      <span>{featuredStation.city}, {featuredStation.state}</span>
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isFeaturedPlaying) {
+                      if (onToggleRadioPlay) onToggleRadioPlay();
+                    } else {
+                      onPlayStation(featuredStation);
+                      if (onShowToast) onShowToast(`Tuned into ${featuredStation.name}`);
+                    }
+                  }}
+                  className={`w-full py-3 px-4 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg active:scale-98 ${
+                    isFeaturedPlaying
+                      ? 'bg-emerald-500 hover:bg-emerald-600 text-white'
+                      : 'bg-white hover:bg-neutral-200 text-black'
+                  }`}
                 >
-                  <Radio className="w-6 h-6 text-[#00a8e1]" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-lg font-black text-white truncate">
-                    {featuredStation.name}
-                  </h3>
-                  <p className="text-sm text-blue-200 font-semibold flex items-center gap-1.5 mt-0.5">
-                    <MapPin className="w-3.5 h-3.5 text-red-400 flex-shrink-0" />
-                    <span>{featuredStation.city}, {featuredStation.state}</span>
-                  </p>
-                </div>
+                  {isFeaturedPlaying ? (
+                    <>
+                      <Pause className="w-4 h-4 fill-current" />
+                      <span>Now Playing Live • Click to Pause</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                      <span>Tune In to {featuredStation.frequency}</span>
+                    </>
+                  )}
+                </button>
               </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (isFeaturedPlaying) {
-                    if (onToggleRadioPlay) onToggleRadioPlay();
-                  } else {
-                    onPlayStation(featuredStation);
-                    if (onShowToast) onShowToast(`Tuned into ${featuredStation.name}`);
-                  }
-                }}
-                className={`w-full py-3 px-4 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg active:scale-98 ${
-                  isFeaturedPlaying
-                    ? 'bg-emerald-500 hover:bg-emerald-600 text-white'
-                    : 'bg-white hover:bg-neutral-200 text-black'
-                }`}
-              >
-                {isFeaturedPlaying ? (
-                  <>
-                    <Pause className="w-4 h-4 fill-current" />
-                    <span>Now Playing Live • Click to Pause</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="w-4 h-4 fill-current ml-0.5" />
-                    <span>Tune In to {featuredStation.frequency}</span>
-                  </>
-                )}
-              </button>
-            </div>
+            )}
 
           </div>
 
@@ -230,14 +253,7 @@ export function RadioView({
             return (
               <div
                 key={station.id}
-                onClick={() => {
-                  if (isThisPlaying) {
-                    if (onToggleRadioPlay) onToggleRadioPlay();
-                  } else {
-                    onPlayStation(station);
-                    if (onShowToast) onShowToast(`Tuned into ${station.name}`);
-                  }
-                }}
+                onClick={() => onPlayStation(station)}
                 className={`bg-[#0f1724] rounded-2xl p-4 sm:p-5 border transition-all duration-200 cursor-pointer shadow-lg hover:shadow-2xl hover:scale-[1.02] flex flex-col justify-between group active:scale-98 relative overflow-hidden ${
                   isThisPlaying
                     ? 'border-emerald-500 ring-2 ring-emerald-500/40 bg-[#122035]'
@@ -261,10 +277,25 @@ export function RadioView({
                       <span>{station.frequency}</span>
                     </span>
 
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20 flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                      <span>LIVE</span>
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={(e) => handleCopyStationLink(station, e)}
+                        className="p-1.5 rounded-full bg-white/5 hover:bg-white/15 text-neutral-300 hover:text-white transition-colors cursor-pointer"
+                        title={`Copy direct link to ${station.name}`}
+                        aria-label={`Copy direct link to ${station.name}`}
+                      >
+                        {copiedStationId === station.id ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Link2 className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20 flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        <span>LIVE</span>
+                      </span>
+                    </div>
                   </div>
 
                   {/* Station Name & Location Only */}
@@ -287,7 +318,15 @@ export function RadioView({
 
                   <button
                     type="button"
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm ${
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (isThisPlaying && onToggleRadioPlay) {
+                        onToggleRadioPlay();
+                      } else {
+                        onPlayStation(station);
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm cursor-pointer ${
                       isThisPlaying
                         ? 'bg-emerald-500 text-white'
                         : 'bg-white group-hover:bg-neutral-200 text-black'

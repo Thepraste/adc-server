@@ -11,8 +11,7 @@ import {
   Maximize2,
   Tv,
 } from 'lucide-react';
-import { getShowEpisodes } from '../data/episodesData';
-import { onNowShows } from '../data/showsData';
+import { useContentStore, getEpisodesForShow } from '../services/contentStore';
 import { LiveStreamPlayer } from './LiveStreamPlayer';
 import { copyTextToClipboard } from '../utils/clipboard';
 
@@ -23,6 +22,7 @@ export function MovieDetailModal({
   autoPlay = false,
   onStopRadio,
 }) {
+  const store = useContentStore();
   const [activeMovie, setActiveMovie] = useState(movie);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isModalFullscreen, setIsModalFullscreen] = useState(false);
@@ -126,15 +126,39 @@ export function MovieDetailModal({
       setIsModalFullscreen(false);
     }
 
-    const eps = getShowEpisodes(movie) || [];
+    const eps = getEpisodesForShow(movie, { includeDisabled: false }) || [];
     const matched = eps.find((e) => e.youtubeId === movie.youtubeId || e.id === movie.id);
     setActiveEpisode(matched || (eps.length > 0 ? eps[0] : null));
   }, [movie?.id, isOpen]);
 
+  const liveDirectoryChannels = useMemo(
+    () => (store.onNowShows || []).filter((ch) => ch && ch.isActive !== false),
+    [store.onNowShows]
+  );
+
+  // Keep activeMovie synchronized with live store updates (e.g. edited streamUrl/youtubeId)
+  useEffect(() => {
+    if (!isOpen || !activeMovie?.id) return;
+    const pool = [
+      ...(store.onNowShows || []),
+      ...(store.allShows || []),
+      ...(store.heroShows || []),
+    ];
+    const latest = pool.find(
+      (item) =>
+        item &&
+        (item.id === activeMovie.id ||
+          (activeMovie.channelId && item.channelId === activeMovie.channelId))
+    );
+    if (latest && latest !== activeMovie) {
+      setActiveMovie(latest);
+    }
+  }, [isOpen, store.onNowShows, store.allShows, store.heroShows, activeMovie?.id]);
+
   // Compute episodes list for this show
   const episodes = useMemo(() => {
-    return getShowEpisodes(activeMovie);
-  }, [activeMovie]);
+    return getEpisodesForShow(activeMovie, { includeDisabled: false });
+  }, [activeMovie, store.episodes]);
 
   // Handle ESC key to close
   useEffect(() => {
@@ -255,8 +279,8 @@ export function MovieDetailModal({
 
           <div className="w-full h-full flex items-center justify-center bg-black relative">
             <LiveStreamPlayer
-              key={currentYoutubeId}
-              streamUrl={activeMovie.streamUrl}
+              key={`${activeMovie.id}-${activeEpisode?.id || 'main'}-${activeEpisode?.videoUrl || activeMovie.streamUrl || ''}-${currentYoutubeId || ''}`}
+              streamUrl={activeEpisode?.videoUrl || activeMovie.streamUrl}
               youtubeId={currentYoutubeId}
               title={activeMovie.title}
               isLive={true}
@@ -337,8 +361,8 @@ export function MovieDetailModal({
 
             <div className="absolute inset-0 w-full h-full z-20">
               <LiveStreamPlayer
-                key={currentYoutubeId}
-                streamUrl={activeMovie.streamUrl}
+                key={`${activeMovie.id}-${activeEpisode?.id || 'main'}-${activeEpisode?.videoUrl || activeMovie.streamUrl || ''}-${currentYoutubeId || ''}`}
+                streamUrl={activeEpisode?.videoUrl || activeMovie.streamUrl}
                 youtubeId={currentYoutubeId}
                 title={activeEpisode ? `${activeMovie.title} - ${activeEpisode.title}` : activeMovie.title}
                 isLive={isLiveStream}
@@ -480,7 +504,7 @@ export function MovieDetailModal({
 
               {/* Grid of All Live Channels */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {onNowShows.map((ch) => {
+                {liveDirectoryChannels.map((ch) => {
                   const isCurrent = activeMovie.id === ch.id;
 
                   return (
@@ -496,6 +520,7 @@ export function MovieDetailModal({
                             try { v.pause(); } catch (_) {}
                           });
                         }
+                        setActiveEpisode(null);
                         setActiveMovie(ch);
                         setIsPlaying(true);
                         setIsModalFullscreen(true);

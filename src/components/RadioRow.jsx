@@ -12,9 +12,12 @@ export function RadioRow({
   onSeeMoreRadio,
 }) {
   const store = useContentStore();
-  const stationsList =
+  const baseStations =
     store.radioStations && store.radioStations.length > 0 ? store.radioStations : RADIO_STATIONS;
+  const stationsList = baseStations.filter((s) => s && s.isLive !== false && s.isActive !== false);
   const scrollContainerRef = useRef(null);
+
+  if (stationsList.length === 0) return null;
 
   const scroll = (direction) => {
     if (scrollContainerRef.current) {
@@ -74,13 +77,7 @@ export function RadioRow({
             return (
               <div
                 key={station.id}
-                onClick={() => {
-                  if (isPlayingThis) {
-                    if (onToggleRadioPlay) onToggleRadioPlay();
-                  } else {
-                    onPlayStation(station);
-                  }
-                }}
+                onClick={() => onPlayStation(station)}
                 className={`relative flex-shrink-0 w-[155px] xs:w-[175px] sm:w-[195px] rounded-xl p-3 bg-[#161d27] hover:bg-[#1f2836] border transition-all duration-200 cursor-pointer shadow-md active:scale-95 group flex flex-col justify-between h-[130px] sm:h-[136px] ${
                   isPlayingThis
                     ? 'border-emerald-500 ring-2 ring-emerald-500/40 bg-[#162738]'
@@ -118,11 +115,20 @@ export function RadioRow({
                   <span className="truncate">{station.genre?.split(',')[0]}</span>
                   <button
                     type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (isPlayingThis && onToggleRadioPlay) {
+                        onToggleRadioPlay();
+                      } else {
+                        onPlayStation(station);
+                      }
+                    }}
                     className={`p-1 rounded-full ${
                       isPlayingThis
                         ? 'bg-emerald-500 text-white'
                         : 'bg-white/10 group-hover:bg-white text-white group-hover:text-black'
                     } transition-colors`}
+                    title={isPlayingThis ? `Pause ${station.name}` : `Play ${station.name}`}
                   >
                     {isPlayingThis ? (
                       <Pause className="w-3 h-3 fill-current" />

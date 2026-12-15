@@ -14,29 +14,43 @@ import {
   SkipBack,
   Signal,
   MapPin,
+  Link2,
+  Check,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { RADIO_STATIONS, RADIO_SPONSOR_ADS } from '../data/radioData';
 import { useContentStore } from '../services/contentStore';
+import { copyTextToClipboard } from '../utils/clipboard';
 
 export function RadioPlayer({
   station,
   isPlaying,
+  isMinimized: controlledMinimized,
+  onMinimizeStage,
+  onExpandStage,
+  onPauseFromAutoplay,
   onTogglePlay,
   onClose,
   onSelectStation,
+  onShowToast,
 }) {
   const store = useContentStore();
-  const stationsList =
+  const baseStations =
     store.radioStations && store.radioStations.length > 0 ? store.radioStations : RADIO_STATIONS;
-  const adsList =
+  const stationsList = baseStations.filter((s) => s && s.isLive !== false && s.isActive !== false);
+  const baseAds =
     store.radioAds && store.radioAds.length > 0 ? store.radioAds : RADIO_SPONSOR_ADS;
+  const adsList = baseAds.filter((a) => a && a.isActive !== false);
 
   const [volume, setVolume] = useState(0.85);
   const [isMuted, setIsMuted] = useState(false);
-  const [isMinimized, setIsMinimized] = useState(true);
+  const [internalMinimized, setInternalMinimized] = useState(false);
+  const isMinimized =
+    typeof controlledMinimized === 'boolean' ? controlledMinimized : internalMinimized;
   const [isLoading, setIsLoading] = useState(false);
   const [streamError, setStreamError] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [copiedStationLink, setCopiedStationLink] = useState(false);
   const [activeAdIndex, setActiveAdIndex] = useState(0);
   const [isVideoAdMuted, setIsVideoAdMuted] = useState(true);
   const [isAutoPlayEnabled, setIsAutoPlayEnabled] = useState(true);
@@ -97,6 +111,7 @@ export function RadioPlayer({
     if (stationChanged || !audio.src) {
       currentStationIdRef.current = station.id;
       setStreamError(false);
+      setAutoplayBlocked(false);
       setIsLoading(true);
 
       audio.src = station.streamUrl;
@@ -108,8 +123,19 @@ export function RadioPlayer({
           playPromise
             .then(() => {
               setIsLoading(false);
+              setAutoplayBlocked(false);
             })
             .catch((err) => {
+              const isAutoplayBlock =
+                err?.name === 'NotAllowedError' ||
+                /user didn't interact|autoplay/i.test(err?.message || '');
+              if (isAutoplayBlock) {
+                setIsLoading(false);
+                setStreamError(false);
+                setAutoplayBlocked(true);
+                if (onPauseFromAutoplay) onPauseFromAutoplay();
+                return;
+              }
               console.warn('Primary stream playback issue, attempting backup:', err);
               if (station.backupStreamUrl && audio.src !== station.backupStreamUrl) {
                 audio.src = station.backupStreamUrl;
@@ -132,6 +158,7 @@ export function RadioPlayer({
       if (isPlaying) {
         if (audio.paused) {
           setIsLoading(true);
+          setAutoplayBlocked(false);
           const playPromise = audio.play();
           if (playPromise !== undefined) {
             playPromise
@@ -160,13 +187,44 @@ export function RadioPlayer({
 
   if (!station) return null;
 
+  const handleMinimizeToPrevious = () => {
+    if (onMinimizeStage) {
+      onMinimizeStage();
+    } else {
+      setInternalMinimized(true);
+    }
+  };
+
+  const handleExpandToFullStage = () => {
+    if (onExpandStage) {
+      onExpandStage();
+    } else {
+      setInternalMinimized(false);
+    }
+  };
+
+  const handleCopyStationLink = async () => {
+    if (!station?.id || typeof window === 'undefined') return;
+    const url = `${window.location.origin}/radio/${encodeURIComponent(station.id)}`;
+    const ok = await copyTextToClipboard(url);
+    if (ok) {
+      setCopiedStationLink(true);
+      setTimeout(() => setCopiedStationLink(false), 2200);
+      if (onShowToast) {
+        onShowToast(`Copied direct link for ${station.name}`);
+      }
+    }
+  };
+
   const currentIndex = stationsList.findIndex((s) => s.id === station.id);
   const handlePrevStation = () => {
+    if (stationsList.length === 0) return;
     const prevIndex = currentIndex > 0 ? currentIndex - 1 : stationsList.length - 1;
     if (onSelectStation) onSelectStation(stationsList[prevIndex]);
   };
   const handleNextStation = () => {
-    const nextIndex = currentIndex < stationsList.length - 1 ? currentIndex + 1 : 0;
+    if (stationsList.length === 0) return;
+    const nextIndex = currentIndex >= 0 && currentIndex < stationsList.length - 1 ? currentIndex + 1 : 0;
     if (onSelectStation) onSelectStation(stationsList[nextIndex]);
   };
 
@@ -220,18 +278,32 @@ export function RadioPlayer({
                 </span>
               </div>
 
-              {/* City of the radio station & Minimize button */}
-              <div className="flex items-center gap-2.5 sm:gap-3">
+              {/* City of the radio station, Copy Link & X (Minimize + Return to previous page) */}
+              <div className="flex items-center gap-2 sm:gap-2.5">
                 <span className="font-mono text-xs sm:text-sm md:text-base font-bold text-white tracking-widest uppercase">
                   Live &ndash; {station?.city || 'Calabar'}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setIsMinimized(true)}
-                  className="p-1 rounded-full bg-white/10 hover:bg-white/20 text-neutral-300 hover:text-white transition-colors cursor-pointer"
-                  title="Minimize Player Bar"
+                  onClick={handleCopyStationLink}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-neutral-200 hover:text-white transition-colors cursor-pointer text-[11px] font-semibold"
+                  title="Copy Direct Station Link"
                 >
-                  <ChevronDown className="w-4 h-4" />
+                  {copiedStationLink ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Link2 className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden sm:inline">{copiedStationLink ? 'Copied' : 'Share'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleMinimizeToPrevious}
+                  className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-neutral-200 hover:text-white transition-colors cursor-pointer"
+                  title="Minimize & Return to Previous Page"
+                  aria-label="Minimize radio player and return to previous page"
+                >
+                  <X className="w-4 h-4 sm:w-5 sm:h-5" />
                 </button>
               </div>
             </div>
@@ -390,9 +462,9 @@ export function RadioPlayer({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setIsMinimized(!isMinimized)}
+                onClick={isMinimized ? handleExpandToFullStage : handleMinimizeToPrevious}
                 className="text-neutral-400 hover:text-white p-1 rounded transition-colors cursor-pointer flex items-center gap-1 font-semibold text-[11px]"
-                title={isMinimized ? 'Expand Full Ad & Radio Stage' : 'Minimize to Bottom Bar'}
+                title={isMinimized ? 'Expand Full Ad & Radio Stage' : 'Minimize & Return to Previous Page'}
               >
                 {isMinimized ? (
                   <>
@@ -406,14 +478,17 @@ export function RadioPlayer({
                   </>
                 )}
               </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="text-neutral-400 hover:text-red-400 p-1 rounded transition-colors cursor-pointer"
-                title="Stop & Close Radio"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              {isMinimized && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="text-neutral-400 hover:text-red-400 p-1 rounded transition-colors cursor-pointer"
+                  title="Stop & Close Radio"
+                  aria-label="Stop and close radio"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -553,8 +628,20 @@ export function RadioPlayer({
 
           </div>
 
-          {/* Stream Error Notice if stream URL blocked */}
-          {streamError && (
+          {/* Stream notice: autoplay prompt on direct link load or stream fallback */}
+          {autoplayBlocked && !isPlaying && (
+            <div className="bg-blue-950/80 border-t border-blue-500/30 px-4 py-1.5 text-center text-xs text-blue-200 flex items-center justify-center gap-2">
+              <span>Press Play to start live audio for {station.name}.</span>
+              <button
+                type="button"
+                onClick={onTogglePlay}
+                className="underline font-bold text-white ml-1 cursor-pointer"
+              >
+                Play Now
+              </button>
+            </div>
+          )}
+          {streamError && !autoplayBlocked && (
             <div className="bg-red-950/80 border-t border-red-500/30 px-4 py-1.5 text-center text-xs text-red-300 flex items-center justify-center gap-2">
               <span>Broadcaster stream offline, Retrying...</span>
               <button

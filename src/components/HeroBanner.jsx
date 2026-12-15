@@ -6,6 +6,7 @@ export function HeroBanner({
   onPlayMovie,
   onOpenDetails,
 }) {
+  const activeMovies = (movies || []).filter((m) => m && m.isActive !== false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
   const [viewMode, setViewMode] = useState('video'); // 'video' | 'picture'
@@ -15,21 +16,23 @@ export function HeroBanner({
   const touchStartX = useRef(0);
   const touchEndX = useRef(0);
 
+  const safeIndex = activeMovies.length > 0 ? currentIndex % activeMovies.length : 0;
+
   // Auto-advance hero banner every 8 seconds if not interacting
   useEffect(() => {
-    if (!movies || movies.length <= 1) return;
+    if (activeMovies.length <= 1) return;
     const timer = setInterval(() => {
-      setCurrentIndex((prev) => (prev + 1) % movies.length);
+      setCurrentIndex((prev) => (prev + 1) % activeMovies.length);
     }, 8000);
     return () => clearInterval(timer);
-  }, [movies]);
+  }, [activeMovies.length]);
 
   // Manage playback of active slide video
   useEffect(() => {
     Object.keys(videoRefs.current).forEach((key) => {
       const vid = videoRefs.current[key];
       if (vid) {
-        if (parseInt(key, 10) === currentIndex && viewMode === 'video') {
+        if (parseInt(key, 10) === safeIndex && viewMode === 'video') {
           vid.currentTime = 0;
           vid.play().catch(() => {});
         } else {
@@ -37,17 +40,16 @@ export function HeroBanner({
         }
       }
     });
-  }, [currentIndex, viewMode]);
+  }, [safeIndex, viewMode]);
 
-  if (!movies || movies.length === 0) return null;
-  const currentMovie = movies[currentIndex] || movies[0];
+  if (activeMovies.length === 0) return null;
 
   const handlePrev = () => {
-    setCurrentIndex((prev) => (prev === 0 ? movies.length - 1 : prev - 1));
+    setCurrentIndex((prev) => (prev <= 0 ? activeMovies.length - 1 : prev - 1));
   };
 
   const handleNext = () => {
-    setCurrentIndex((prev) => (prev + 1) % movies.length);
+    setCurrentIndex((prev) => (prev + 1) % activeMovies.length);
   };
 
   const handleTouchStart = (e) => {
@@ -80,8 +82,8 @@ export function HeroBanner({
       className="relative w-full aspect-[16/7.5] xs:aspect-[16/7.5] sm:aspect-auto sm:h-[60vh] md:h-[75vh] lg:h-[80vh] max-h-[820px] min-h-0 overflow-hidden bg-black select-none touch-pan-y"
     >
       {/* Background Slides with Fade-In Transition */}
-      {movies.map((movie, index) => {
-        const isActive = index === currentIndex;
+      {activeMovies.map((movie, index) => {
+        const isActive = index === safeIndex;
         const hasVideo = Boolean(movie.videoUrl);
 
         return (
@@ -177,7 +179,7 @@ export function HeroBanner({
       </div>
 
       {/* Navigation Arrows for Slider (Desktop) */}
-      {movies.length > 1 && (
+      {activeMovies.length > 1 && (
         <>
           <button
             type="button"
@@ -199,13 +201,13 @@ export function HeroBanner({
 
           {/* Carousel Slide Indicators */}
           <div className="absolute bottom-2 sm:bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2">
-            {movies.map((_, idx) => (
+            {activeMovies.map((_, idx) => (
               <button
                 key={idx}
                 type="button"
                 onClick={() => setCurrentIndex(idx)}
                 className={`h-1.5 transition-all duration-300 rounded-full cursor-pointer ${
-                  currentIndex === idx ? 'w-6 sm:w-8 bg-white' : 'w-2 sm:w-2.5 bg-neutral-600 hover:bg-neutral-400'
+                  safeIndex === idx ? 'w-6 sm:w-8 bg-white' : 'w-2 sm:w-2.5 bg-neutral-600 hover:bg-neutral-400'
                 }`}
                 aria-label={`Go to slide ${idx + 1}`}
               />

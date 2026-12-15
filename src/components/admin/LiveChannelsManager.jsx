@@ -11,13 +11,23 @@ import {
   Signal,
   Megaphone,
   AlertCircle,
+  ArrowUp,
+  ArrowDown,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   upsertLiveChannel,
+  reorderLiveChannels,
+  toggleLiveChannelActive,
   deleteLiveChannel,
   upsertRadioStation,
+  reorderRadioStations,
+  toggleRadioStationActive,
   deleteRadioStation,
   upsertRadioAd,
+  reorderRadioAds,
+  toggleRadioAdActive,
   deleteRadioAd,
 } from '../../services/contentStore';
 import { extractYouTubeId, isValidUrlOrEmpty } from '../../utils/security';
@@ -33,16 +43,19 @@ export function LiveChannelsManager({ store, onNotify }) {
   const [editingChannel, setEditingChannel] = useState(null);
   const [deleteTvTarget, setDeleteTvTarget] = useState(null);
   const [tvError, setTvError] = useState('');
+  const [tvPlacement, setTvPlacement] = useState('bottom');
 
   const [isRadioModalOpen, setIsRadioModalOpen] = useState(false);
   const [editingRadio, setEditingRadio] = useState(null);
   const [deleteRadioTarget, setDeleteRadioTarget] = useState(null);
   const [radioError, setRadioError] = useState('');
+  const [radioPlacement, setRadioPlacement] = useState('bottom');
 
   const [isAdModalOpen, setIsAdModalOpen] = useState(false);
   const [editingAd, setEditingAd] = useState(null);
   const [deleteAdTarget, setDeleteAdTarget] = useState(null);
   const [adError, setAdError] = useState('');
+  const [adPlacement, setAdPlacement] = useState('bottom');
 
   // TV Channel Form (matches LiveTvView + liveChannelsData schema)
   const [tvForm, setTvForm] = useState({
@@ -89,11 +102,22 @@ export function LiveChannelsManager({ store, onNotify }) {
     qrLabel: 'SCAN TO',
     dateDetail: '',
     phoneDetail: '',
+    isActive: true,
   });
+
+  const handleMoveItem = (list, idx, dir, saveFn, itemLabel) => {
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= list.length) return;
+    const next = [...list];
+    [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+    saveFn(next);
+    if (onNotify) onNotify('info', `Updated ${itemLabel} order`);
+  };
 
   const handleOpenCreateTv = () => {
     setEditingChannel(null);
     setTvError('');
+    setTvPlacement('bottom');
     setTvForm({
       id: `channel-${Date.now().toString(36)}`,
       name: '',
@@ -112,6 +136,7 @@ export function LiveChannelsManager({ store, onNotify }) {
   const handleOpenEditTv = (ch) => {
     setEditingChannel(ch);
     setTvError('');
+    setTvPlacement('keep');
     setTvForm({
       id: ch.id,
       name: ch.name || ch.channelName || ch.title || '',
@@ -144,12 +169,15 @@ export function LiveChannelsManager({ store, onNotify }) {
     }
 
     const ytClean = extractYouTubeId(tvForm.videoId);
-    upsertLiveChannel({
-      ...tvForm,
-      name: tvForm.name.trim(),
-      shortName: (tvForm.shortName || tvForm.name).trim(),
-      videoId: ytClean,
-    });
+    upsertLiveChannel(
+      {
+        ...tvForm,
+        name: tvForm.name.trim(),
+        shortName: (tvForm.shortName || tvForm.name).trim(),
+        videoId: ytClean,
+      },
+      tvPlacement
+    );
     setIsTvModalOpen(false);
     if (onNotify) onNotify('success', `Saved TV channel "${tvForm.name.trim()}"`);
   };
@@ -157,6 +185,7 @@ export function LiveChannelsManager({ store, onNotify }) {
   const handleOpenCreateRadio = () => {
     setEditingRadio(null);
     setRadioError('');
+    setRadioPlacement('bottom');
     setRadioForm({
       id: `radio-${Date.now().toString(36)}`,
       name: '',
@@ -179,6 +208,7 @@ export function LiveChannelsManager({ store, onNotify }) {
   const handleOpenEditRadio = (st) => {
     setEditingRadio(st);
     setRadioError('');
+    setRadioPlacement('keep');
     setRadioForm({
       id: st.id,
       name: st.name || '',
@@ -193,7 +223,7 @@ export function LiveChannelsManager({ store, onNotify }) {
       currentShow: st.currentShow || '',
       host: st.host || '',
       accentColor: st.accentColor || '#1d70b8',
-      isLive: st.isLive !== false,
+      isLive: st.isLive !== false && st.isActive !== false,
     });
     setIsRadioModalOpen(true);
   };
@@ -210,10 +240,14 @@ export function LiveChannelsManager({ store, onNotify }) {
       return;
     }
 
-    upsertRadioStation({
-      ...radioForm,
-      name: radioForm.name.trim(),
-    });
+    upsertRadioStation(
+      {
+        ...radioForm,
+        name: radioForm.name.trim(),
+        isActive: radioForm.isLive !== false,
+      },
+      radioPlacement
+    );
     setIsRadioModalOpen(false);
     if (onNotify) onNotify('success', `Saved radio station "${radioForm.name.trim()}"`);
   };
@@ -221,6 +255,7 @@ export function LiveChannelsManager({ store, onNotify }) {
   const handleOpenCreateAd = () => {
     setEditingAd(null);
     setAdError('');
+    setAdPlacement('bottom');
     setAdForm({
       id: `ad-${Date.now().toString(36)}`,
       type: 'image',
@@ -233,6 +268,7 @@ export function LiveChannelsManager({ store, onNotify }) {
       qrLabel: 'SCAN TO',
       dateDetail: '',
       phoneDetail: '',
+      isActive: true,
     });
     setIsAdModalOpen(true);
   };
@@ -240,6 +276,7 @@ export function LiveChannelsManager({ store, onNotify }) {
   const handleOpenEditAd = (ad) => {
     setEditingAd(ad);
     setAdError('');
+    setAdPlacement('keep');
     setAdForm({
       id: ad.id,
       type: ad.type || 'image',
@@ -252,6 +289,7 @@ export function LiveChannelsManager({ store, onNotify }) {
       qrLabel: ad.qrLabel || 'SCAN TO',
       dateDetail: ad.dateDetail || '',
       phoneDetail: ad.phoneDetail || '',
+      isActive: ad.isActive !== false,
     });
     setIsAdModalOpen(true);
   };
@@ -272,7 +310,7 @@ export function LiveChannelsManager({ store, onNotify }) {
       return;
     }
 
-    upsertRadioAd(adForm);
+    upsertRadioAd(adForm, adPlacement);
     setIsAdModalOpen(false);
     if (onNotify) onNotify('success', `Saved radio sponsor ad "${adForm.title.trim()}"`);
   };
@@ -369,188 +407,317 @@ export function LiveChannelsManager({ store, onNotify }) {
       {/* Live TV Channels List */}
       {activeSubTab === 'tv' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {tvChannels.map((ch) => (
-            <div
-              key={ch.id}
-              className="bg-[#0E131C] border border-white/10 hover:border-white/20 rounded-xl p-4 flex flex-col justify-between group transition-all"
-            >
-              <div className="flex items-start gap-3">
-                <div className="w-14 h-14 rounded-xl bg-black border border-white/10 p-1.5 flex items-center justify-center shrink-0">
-                  <img
-                    src={ch.logoImg || '/images/channels/channelstv.png'}
-                    alt={ch.name}
-                    className="max-h-full max-w-full object-contain"
-                    onError={(e) => {
-                      e.target.src = '/images/channels/channelstv.png';
-                    }}
-                  />
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className={`w-2 h-2 rounded-full ${ch.isActive !== false ? 'bg-rose-500 animate-pulse' : 'bg-neutral-600'}`} />
-                    <span className="text-[10px] font-mono font-bold text-neutral-400 uppercase tracking-wider">
-                      {ch.country || 'Nigeria'} · {ch.isActive !== false ? 'ACTIVE' : 'HIDDEN'}
-                    </span>
+          {tvChannels.map((ch, idx) => {
+            const isEnabled = ch.isActive !== false;
+            return (
+              <div
+                key={ch.id}
+                className={`bg-[#0E131C] border rounded-xl p-4 flex flex-col justify-between group transition-all ${
+                  isEnabled ? 'border-white/10 hover:border-white/20' : 'border-white/5 opacity-60'
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-14 h-14 rounded-xl bg-black border border-white/10 p-1.5 flex items-center justify-center shrink-0">
+                    <img
+                      src={ch.logoImg || '/images/channels/channelstv.png'}
+                      alt={ch.name}
+                      className="max-h-full max-w-full object-contain"
+                      onError={(e) => {
+                        e.target.src = '/images/channels/channelstv.png';
+                      }}
+                    />
                   </div>
-                  <h4 className="font-semibold text-white text-sm mt-0.5 truncate group-hover:text-amber-400 transition-colors">
-                    {ch.name}
-                  </h4>
-                  <p className="text-xs text-neutral-500 font-mono truncate mt-0.5">
-                    ID: {ch.id}
-                  </p>
-                </div>
-              </div>
 
-              <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-xs">
-                <div>
-                  {ch.streamUrl ? (
-                    <span className="text-cyan-400 font-mono text-[11px] truncate max-w-[160px] inline-block">
-                      HLS: {ch.streamUrl}
-                    </span>
-                  ) : ch.videoId ? (
-                    <span className="text-red-400 font-mono text-[11px] flex items-center gap-1">
-                      <Play className="w-3 h-3 fill-current" />
-                      <span>YT: {ch.videoId}</span>
-                    </span>
-                  ) : (
-                    <span className="text-neutral-500 text-[11px]">No feed URL</span>
-                  )}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[10px] font-mono text-neutral-500">#{idx + 1}</span>
+                      <span className={`w-2 h-2 rounded-full ${isEnabled ? 'bg-emerald-500' : 'bg-neutral-600'}`} />
+                      <span className="text-[10px] font-mono font-bold text-neutral-400 uppercase tracking-wider">
+                        {ch.country || 'Nigeria'} · {isEnabled ? 'ACTIVE' : 'DISABLED'}
+                      </span>
+                    </div>
+                    <h4 className="font-semibold text-white text-sm mt-0.5 truncate group-hover:text-amber-400 transition-colors">
+                      {ch.name}
+                    </h4>
+                    <p className="text-xs text-neutral-500 font-mono truncate mt-0.5">
+                      ID: {ch.id}
+                    </p>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEditTv(ch)}
-                    className="p-1.5 rounded-lg hover:bg-white/10 text-neutral-300 hover:text-white transition-colors"
-                    title="Edit Channel"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTvTarget(ch)}
-                    className="p-1.5 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400 transition-colors"
-                    title="Remove Channel"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    {ch.streamUrl ? (
+                      <span className="text-cyan-400 font-mono text-[11px] truncate max-w-[140px] inline-block">
+                        HLS: {ch.streamUrl}
+                      </span>
+                    ) : ch.videoId ? (
+                      <span className="text-red-400 font-mono text-[11px] flex items-center gap-1">
+                        <Play className="w-3 h-3 fill-current shrink-0" />
+                        <span className="truncate">YT: {ch.videoId}</span>
+                      </span>
+                    ) : (
+                      <span className="text-neutral-500 text-[11px]">No feed URL</span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => handleMoveItem(tvChannels, idx, -1, reorderLiveChannels, 'Live TV')}
+                      className="p-1.5 rounded-lg hover:bg-white/10 disabled:opacity-25 text-neutral-300"
+                      title="Move Before"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === tvChannels.length - 1}
+                      onClick={() => handleMoveItem(tvChannels, idx, 1, reorderLiveChannels, 'Live TV')}
+                      className="p-1.5 rounded-lg hover:bg-white/10 disabled:opacity-25 text-neutral-300"
+                      title="Move After"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = toggleLiveChannelActive(ch.id);
+                        if (onNotify) onNotify('info', `${next ? 'Enabled' : 'Disabled'} "${ch.name}"`);
+                      }}
+                      className={`p-1.5 rounded-lg transition-colors ${
+                        isEnabled
+                          ? 'hover:bg-white/10 text-emerald-400'
+                          : 'bg-white/5 hover:bg-white/10 text-neutral-400'
+                      }`}
+                      title={isEnabled ? 'Disable Channel (Hide without deleting)' : 'Enable Channel'}
+                    >
+                      {isEnabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditTv(ch)}
+                      className="p-1.5 rounded-lg hover:bg-white/10 text-neutral-300 hover:text-white transition-colors"
+                      title="Edit Channel"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTvTarget(ch)}
+                      className="p-1.5 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400 transition-colors"
+                      title="Remove Channel"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
       {/* Radio Stations List */}
       {activeSubTab === 'radio' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {radioStations.map((st) => (
-            <div
-              key={st.id}
-              className="bg-[#0E131C] border border-white/10 hover:border-white/20 rounded-xl p-4 flex flex-col justify-between group transition-all"
-            >
-              <div className="flex items-start gap-3">
-                <div className="w-14 h-14 rounded-xl bg-neutral-900 border border-white/10 p-1.5 flex items-center justify-center shrink-0">
-                  <img
-                    src={st.logo || '/images/channels/coolfm.svg'}
-                    alt={st.name}
-                    className="max-h-full max-w-full object-contain"
-                    onError={(e) => {
-                      e.target.src = '/images/channels/coolfm.svg';
-                    }}
-                  />
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-mono font-bold text-amber-400">
-                      {st.frequency || 'FM'}
-                    </span>
-                    <span className="text-neutral-600">·</span>
-                    <span className="text-xs text-neutral-400 truncate">{st.city}</span>
+          {radioStations.map((st, idx) => {
+            const isEnabled = st.isLive !== false && st.isActive !== false;
+            return (
+              <div
+                key={st.id}
+                className={`bg-[#0E131C] border rounded-xl p-4 flex flex-col justify-between group transition-all ${
+                  isEnabled ? 'border-white/10 hover:border-white/20' : 'border-white/5 opacity-60'
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-14 h-14 rounded-xl bg-neutral-900 border border-white/10 p-1.5 flex items-center justify-center shrink-0">
+                    <img
+                      src={st.logo || '/images/channels/coolfm.svg'}
+                      alt={st.name}
+                      className="max-h-full max-w-full object-contain"
+                      onError={(e) => {
+                        e.target.src = '/images/channels/coolfm.svg';
+                      }}
+                    />
                   </div>
-                  <h4 className="font-semibold text-white text-sm mt-0.5 truncate group-hover:text-amber-400 transition-colors">
-                    {st.name}
-                  </h4>
-                  <p className="text-xs text-neutral-400 line-clamp-1 mt-0.5">
-                    {st.currentShow ? `${st.currentShow} (${st.host || 'Live'})` : st.genre}
-                  </p>
+
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[10px] font-mono text-neutral-500">#{idx + 1}</span>
+                      <span className="text-[11px] font-mono font-bold text-amber-400">
+                        {st.frequency || 'FM'}
+                      </span>
+                      <span className="text-neutral-600">·</span>
+                      <span className="text-xs text-neutral-400 truncate">{st.city}</span>
+                      {!isEnabled && (
+                        <span className="text-[10px] font-mono uppercase text-neutral-400 bg-neutral-800 px-1.5 py-0.5 rounded">
+                          Disabled
+                        </span>
+                      )}
+                    </div>
+                    <h4 className="font-semibold text-white text-sm mt-0.5 truncate group-hover:text-amber-400 transition-colors">
+                      {st.name}
+                    </h4>
+                    <p className="text-xs text-neutral-400 line-clamp-1 mt-0.5">
+                      {st.currentShow ? `${st.currentShow} (${st.host || 'Live'})` : st.genre}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between gap-2 text-xs">
+                  <span className="text-neutral-500 font-mono text-[11px] truncate max-w-[130px]">
+                    {st.streamUrl}
+                  </span>
+
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => handleMoveItem(radioStations, idx, -1, reorderRadioStations, 'Radio')}
+                      className="p-1.5 rounded-lg hover:bg-white/10 disabled:opacity-25 text-neutral-300"
+                      title="Move Before"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === radioStations.length - 1}
+                      onClick={() => handleMoveItem(radioStations, idx, 1, reorderRadioStations, 'Radio')}
+                      className="p-1.5 rounded-lg hover:bg-white/10 disabled:opacity-25 text-neutral-300"
+                      title="Move After"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = toggleRadioStationActive(st.id);
+                        if (onNotify) onNotify('info', `${next ? 'Enabled' : 'Disabled'} "${st.name}"`);
+                      }}
+                      className={`p-1.5 rounded-lg transition-colors ${
+                        isEnabled
+                          ? 'hover:bg-white/10 text-emerald-400'
+                          : 'bg-white/5 hover:bg-white/10 text-neutral-400'
+                      }`}
+                      title={isEnabled ? 'Disable Station' : 'Enable Station'}
+                    >
+                      {isEnabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditRadio(st)}
+                      className="p-1.5 rounded-lg hover:bg-white/10 text-neutral-300 hover:text-white transition-colors"
+                      title="Edit Radio Station"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteRadioTarget(st)}
+                      className="p-1.5 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400 transition-colors"
+                      title="Remove Station"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
-
-              <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-xs">
-                <span className="text-neutral-500 font-mono text-[11px] truncate max-w-[160px]">
-                  {st.streamUrl}
-                </span>
-
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEditRadio(st)}
-                    className="p-1.5 rounded-lg hover:bg-white/10 text-neutral-300 hover:text-white transition-colors"
-                    title="Edit Radio Station"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteRadioTarget(st)}
-                    className="p-1.5 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400 transition-colors"
-                    title="Remove Station"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
       {/* Radio Sponsor Ads List */}
       {activeSubTab === 'ads' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {radioAds.map((ad) => (
-            <div
-              key={ad.id}
-              className="bg-[#0E131C] border border-white/10 rounded-xl p-4 flex items-center justify-between gap-4"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <img
-                  src={ad.imageUrl || '/images/1st-dryrun.png'}
-                  alt={ad.title}
-                  className="w-20 h-14 rounded-lg object-cover border border-white/10 shrink-0"
-                  onError={(e) => {
-                    e.target.src = '/images/1st-dryrun.png';
-                  }}
-                />
-                <div className="min-w-0">
-                  <div className="text-[10px] font-mono uppercase text-amber-400">
-                    {ad.type === 'video' ? 'Video Promo' : 'Flyer Ad'} · {ad.sponsor || 'Sponsor'}
+          {radioAds.map((ad, idx) => {
+            const isEnabled = ad.isActive !== false;
+            return (
+              <div
+                key={ad.id}
+                className={`bg-[#0E131C] border rounded-xl p-4 flex items-center justify-between gap-4 transition-all ${
+                  isEnabled ? 'border-white/10' : 'border-white/5 opacity-60'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src={ad.imageUrl || '/images/1st-dryrun.png'}
+                    alt={ad.title}
+                    className="w-20 h-14 rounded-lg object-cover border border-white/10 shrink-0"
+                    onError={(e) => {
+                      e.target.src = '/images/1st-dryrun.png';
+                    }}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono uppercase text-amber-400 flex items-center gap-1.5">
+                      <span className="text-neutral-500">#{idx + 1}</span>
+                      <span>
+                        {ad.type === 'video' ? 'Video Promo' : 'Flyer Ad'} · {ad.sponsor || 'Sponsor'}
+                      </span>
+                      {!isEnabled && (
+                        <span className="text-neutral-400 bg-neutral-800 px-1.5 py-0.5 rounded">Disabled</span>
+                      )}
+                    </div>
+                    <h4 className="font-semibold text-white text-sm truncate">{ad.title}</h4>
+                    <p className="text-xs text-neutral-400 truncate">{ad.dateDetail || ad.subtitle}</p>
                   </div>
-                  <h4 className="font-semibold text-white text-sm truncate">{ad.title}</h4>
-                  <p className="text-xs text-neutral-400 truncate">{ad.dateDetail || ad.subtitle}</p>
+                </div>
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => handleMoveItem(radioAds, idx, -1, reorderRadioAds, 'Sponsor Ads')}
+                    className="p-1.5 rounded-lg hover:bg-white/10 disabled:opacity-25 text-neutral-300"
+                    title="Move Before"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === radioAds.length - 1}
+                    onClick={() => handleMoveItem(radioAds, idx, 1, reorderRadioAds, 'Sponsor Ads')}
+                    className="p-1.5 rounded-lg hover:bg-white/10 disabled:opacity-25 text-neutral-300"
+                    title="Move After"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = toggleRadioAdActive(ad.id);
+                      if (onNotify) onNotify('info', `${next ? 'Enabled' : 'Disabled'} "${ad.title}"`);
+                    }}
+                    className={`p-1.5 rounded-lg transition-colors ${
+                      isEnabled
+                        ? 'hover:bg-white/10 text-emerald-400'
+                        : 'bg-white/5 hover:bg-white/10 text-neutral-400'
+                    }`}
+                    title={isEnabled ? 'Disable Ad' : 'Enable Ad'}
+                  >
+                    {isEnabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEditAd(ad)}
+                    className="p-1.5 rounded-lg hover:bg-white/10 text-neutral-300 hover:text-white"
+                    title="Edit Ad"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteAdTarget(ad)}
+                    className="p-1.5 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400"
+                    title="Delete Ad"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handleOpenEditAd(ad)}
-                  className="p-1.5 rounded-lg hover:bg-white/10 text-neutral-300 hover:text-white"
-                >
-                  <Edit2 className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteAdTarget(ad)}
-                  className="p-1.5 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -674,6 +841,27 @@ export function LiveChannelsManager({ store, onNotify }) {
                 </div>
               </div>
 
+              <div>
+                <label className="block font-medium text-neutral-300 mb-1">Channel Order / Placement</label>
+                <select
+                  value={tvPlacement}
+                  onChange={(e) => setTvPlacement(e.target.value)}
+                  className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                >
+                  {editingChannel && <option value="keep">Keep Current Position</option>}
+                  <option value="top">Top (First Channel)</option>
+                  <option value="bottom">End (Last Channel)</option>
+                  {tvChannels
+                    .filter((item) => item.id !== editingChannel?.id)
+                    .map((item) => (
+                      <React.Fragment key={item.id}>
+                        <option value={`before:${item.id}`}>Before: {item.name}</option>
+                        <option value={`after:${item.id}`}>After: {item.name}</option>
+                      </React.Fragment>
+                    ))}
+                </select>
+              </div>
+
               <label className="flex items-center gap-2 text-neutral-300 cursor-pointer">
                 <input
                   type="checkbox"
@@ -681,7 +869,7 @@ export function LiveChannelsManager({ store, onNotify }) {
                   onChange={(e) => setTvForm({ ...tvForm, isActive: e.target.checked })}
                   className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500"
                 />
-                <span>Channel visible &amp; active in Live TV Guide</span>
+                <span>Channel visible &amp; active in Live TV Guide and On Now row</span>
               </label>
 
               {tvError && (
@@ -825,6 +1013,37 @@ export function LiveChannelsManager({ store, onNotify }) {
                 </div>
               </div>
 
+              <div>
+                <label className="block font-medium text-neutral-300 mb-1">Station Order / Placement</label>
+                <select
+                  value={radioPlacement}
+                  onChange={(e) => setRadioPlacement(e.target.value)}
+                  className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                >
+                  {editingRadio && <option value="keep">Keep Current Position</option>}
+                  <option value="top">Top (First Station)</option>
+                  <option value="bottom">End (Last Station)</option>
+                  {radioStations
+                    .filter((item) => item.id !== editingRadio?.id)
+                    .map((item) => (
+                      <React.Fragment key={item.id}>
+                        <option value={`before:${item.id}`}>Before: {item.name}</option>
+                        <option value={`after:${item.id}`}>After: {item.name}</option>
+                      </React.Fragment>
+                    ))}
+                </select>
+              </div>
+
+              <label className="flex items-center gap-2 text-neutral-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={radioForm.isLive}
+                  onChange={(e) => setRadioForm({ ...radioForm, isLive: e.target.checked })}
+                  className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500"
+                />
+                <span>Station active &amp; visible in Radio Directory</span>
+              </label>
+
               {radioError && (
                 <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-300">
                   {radioError}
@@ -958,6 +1177,37 @@ export function LiveChannelsManager({ store, onNotify }) {
                   className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white focus:outline-none focus:border-amber-500"
                 />
               </div>
+
+              <div>
+                <label className="block font-medium text-neutral-300 mb-1">Ad Order / Placement</label>
+                <select
+                  value={adPlacement}
+                  onChange={(e) => setAdPlacement(e.target.value)}
+                  className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                >
+                  {editingAd && <option value="keep">Keep Current Position</option>}
+                  <option value="top">Top (First Ad)</option>
+                  <option value="bottom">End (Last Ad)</option>
+                  {radioAds
+                    .filter((item) => item.id !== editingAd?.id)
+                    .map((item) => (
+                      <React.Fragment key={item.id}>
+                        <option value={`before:${item.id}`}>Before: {item.title}</option>
+                        <option value={`after:${item.id}`}>After: {item.title}</option>
+                      </React.Fragment>
+                    ))}
+                </select>
+              </div>
+
+              <label className="flex items-center gap-2 text-neutral-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={adForm.isActive}
+                  onChange={(e) => setAdForm({ ...adForm, isActive: e.target.checked })}
+                  className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500"
+                />
+                <span>Sponsor ad active &amp; visible in Radio Player</span>
+              </label>
 
               {adError && (
                 <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-300">

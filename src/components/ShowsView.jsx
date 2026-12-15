@@ -9,10 +9,10 @@ export function ShowsView({
   searchQuery = '',
 }) {
   const store = useContentStore();
-  const tvShows = store.tvShows || [];
-  const onNowShows = store.onNowShows || [];
-  const podcasts = store.podcasts || [];
-  const comedyShows = store.comedyShows || [];
+  const tvShows = (store.tvShows || []).filter((s) => s && s.isActive !== false);
+  const onNowShows = (store.onNowShows || []).filter((s) => s && s.isActive !== false);
+  const podcasts = (store.podcasts || []).filter((s) => s && s.isActive !== false);
+  const comedyShows = (store.comedyShows || []).filter((s) => s && s.isActive !== false);
 
   const [selectedFilter, setSelectedFilter] = useState('All');
 
@@ -29,10 +29,10 @@ export function ShowsView({
     });
   };
 
-  const filteredComedyShows = useMemo(() => filterList(comedyShows), [searchQuery]);
-  const filteredTvShows = useMemo(() => filterList(tvShows), [searchQuery]);
-  const filteredPodcasts = useMemo(() => filterList(podcasts), [searchQuery]);
-  const filteredOnNow = useMemo(() => filterList(onNowShows), [searchQuery]);
+  const filteredComedyShows = useMemo(() => filterList(comedyShows), [searchQuery, comedyShows]);
+  const filteredTvShows = useMemo(() => filterList(tvShows), [searchQuery, tvShows]);
+  const filteredPodcasts = useMemo(() => filterList(podcasts), [searchQuery, podcasts]);
+  const filteredOnNow = useMemo(() => filterList(onNowShows), [searchQuery, onNowShows]);
 
   return (
     <div className="w-full pb-16 animate-in fade-in duration-300 bg-black text-white">

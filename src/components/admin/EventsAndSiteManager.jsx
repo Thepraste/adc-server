@@ -12,11 +12,19 @@ import {
   Mail,
   Share2,
   AlertCircle,
+  ArrowUp,
+  ArrowDown,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   upsertEvent,
+  reorderEvents,
+  toggleEventActive,
   deleteEvent,
   upsertEventSlide,
+  reorderEventSlides,
+  toggleEventSlideActive,
   deleteEventSlide,
   saveSiteSettings,
 } from '../../services/contentStore';
@@ -32,6 +40,7 @@ export function EventsAndSiteManager({ store, onNotify }) {
   const [editingEvent, setEditingEvent] = useState(null);
   const [deleteEventTarget, setDeleteEventTarget] = useState(null);
   const [eventError, setEventError] = useState('');
+  const [eventPlacement, setEventPlacement] = useState('top');
   const [eventForm, setEventForm] = useState({
     id: '',
     title: '',
@@ -46,6 +55,7 @@ export function EventsAndSiteManager({ store, onNotify }) {
     description: '',
     performerHighlights: '',
     isLiveStreamed: true,
+    isActive: true,
   });
 
   // Slides modal state
@@ -53,6 +63,7 @@ export function EventsAndSiteManager({ store, onNotify }) {
   const [editingSlide, setEditingSlide] = useState(null);
   const [deleteSlideTarget, setDeleteSlideTarget] = useState(null);
   const [slideError, setSlideError] = useState('');
+  const [slidePlacement, setSlidePlacement] = useState('bottom');
   const [slideForm, setSlideForm] = useState({
     id: '',
     title: '',
@@ -64,6 +75,7 @@ export function EventsAndSiteManager({ store, onNotify }) {
     poster: '/images/1st-dryrun.png',
     description: '',
     eventId: '',
+    isActive: true,
   });
 
   // Site Settings Form
@@ -98,9 +110,19 @@ export function EventsAndSiteManager({ store, onNotify }) {
     });
   }, [store.siteSettings]);
 
+  const handleMoveItem = (list, idx, dir, saveFn, itemLabel) => {
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= list.length) return;
+    const next = [...list];
+    [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+    saveFn(next);
+    if (onNotify) onNotify('info', `Updated ${itemLabel} order`);
+  };
+
   const handleOpenCreateEvent = () => {
     setEditingEvent(null);
     setEventError('');
+    setEventPlacement('top');
     setEventForm({
       id: `event-${Date.now().toString(36)}`,
       title: '',
@@ -115,6 +137,7 @@ export function EventsAndSiteManager({ store, onNotify }) {
       description: '',
       performerHighlights: '',
       isLiveStreamed: true,
+      isActive: true,
     });
     setIsEventModalOpen(true);
   };
@@ -122,6 +145,7 @@ export function EventsAndSiteManager({ store, onNotify }) {
   const handleOpenEditEvent = (ev) => {
     setEditingEvent(ev);
     setEventError('');
+    setEventPlacement('keep');
     setEventForm({
       id: ev.id,
       title: ev.title || '',
@@ -138,6 +162,7 @@ export function EventsAndSiteManager({ store, onNotify }) {
         ? ev.performerHighlights.join(', ')
         : ev.performerHighlights || '',
       isLiveStreamed: ev.isLiveStreamed !== false,
+      isActive: ev.isActive !== false,
     });
     setIsEventModalOpen(true);
   };
@@ -153,7 +178,7 @@ export function EventsAndSiteManager({ store, onNotify }) {
       setEventError('Please enter valid http(s) or relative image/ticket URLs.');
       return;
     }
-    upsertEvent(eventForm);
+    upsertEvent(eventForm, eventPlacement);
     setIsEventModalOpen(false);
     if (onNotify) onNotify('success', `Saved event "${eventForm.title.trim()}"`);
   };
@@ -161,6 +186,7 @@ export function EventsAndSiteManager({ store, onNotify }) {
   const handleOpenCreateSlide = () => {
     setEditingSlide(null);
     setSlideError('');
+    setSlidePlacement('bottom');
     setSlideForm({
       id: `slide-${Date.now().toString(36)}`,
       title: '',
@@ -172,6 +198,7 @@ export function EventsAndSiteManager({ store, onNotify }) {
       poster: '/images/1st-dryrun.png',
       description: '',
       eventId: eventsList[0]?.id || '',
+      isActive: true,
     });
     setIsSlideModalOpen(true);
   };
@@ -179,6 +206,7 @@ export function EventsAndSiteManager({ store, onNotify }) {
   const handleOpenEditSlide = (sl) => {
     setEditingSlide(sl);
     setSlideError('');
+    setSlidePlacement('keep');
     setSlideForm({
       id: sl.id,
       title: sl.title || '',
@@ -190,6 +218,7 @@ export function EventsAndSiteManager({ store, onNotify }) {
       poster: sl.poster || '',
       description: sl.description || '',
       eventId: sl.eventId || '',
+      isActive: sl.isActive !== false,
     });
     setIsSlideModalOpen(true);
   };
@@ -205,7 +234,7 @@ export function EventsAndSiteManager({ store, onNotify }) {
       setSlideError('Video URL and Poster URL must be valid links.');
       return;
     }
-    upsertEventSlide(slideForm);
+    upsertEventSlide(slideForm, slidePlacement);
     setIsSlideModalOpen(false);
     if (onNotify) onNotify('success', `Saved event hero slide "${slideForm.title.trim()}"`);
   };
@@ -314,114 +343,206 @@ export function EventsAndSiteManager({ store, onNotify }) {
       {/* Tab 1: Upcoming Events */}
       {activeTab === 'events' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {eventsList.map((ev) => (
-            <div
-              key={ev.id}
-              className="bg-[#0E131C] border border-white/10 rounded-2xl overflow-hidden flex flex-col justify-between"
-            >
-              <div>
-                <div className="aspect-video bg-neutral-900 relative overflow-hidden">
-                  <img
-                    src={ev.image || '/images/1st-dryrun.png'}
-                    alt={ev.title}
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      e.target.src = '/images/1st-dryrun.png';
-                    }}
-                  />
-                  <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/75 text-[10px] font-mono text-amber-300 border border-white/10">
-                    {ev.category}
+          {eventsList.map((ev, idx) => {
+            const isEnabled = ev.isActive !== false;
+            return (
+              <div
+                key={ev.id}
+                className={`bg-[#0E131C] border rounded-2xl overflow-hidden flex flex-col justify-between transition-all ${
+                  isEnabled ? 'border-white/10' : 'border-white/5 opacity-60'
+                }`}
+              >
+                <div>
+                  <div className="aspect-video bg-neutral-900 relative overflow-hidden">
+                    <img
+                      src={ev.image || '/images/1st-dryrun.png'}
+                      alt={ev.title}
+                      className="w-full h-full object-cover"
+                      onError={(e) => {
+                        e.target.src = '/images/1st-dryrun.png';
+                      }}
+                    />
+                    <div className="absolute top-2 left-2 flex items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded bg-black/75 text-[10px] font-mono text-amber-300 border border-white/10">
+                        #{idx + 1} · {ev.category}
+                      </span>
+                      {!isEnabled && (
+                        <span className="px-2 py-0.5 rounded bg-neutral-900/90 text-[10px] font-mono uppercase text-neutral-300 border border-white/10">
+                          Disabled
+                        </span>
+                      )}
+                    </div>
+                    <div className="absolute top-2 right-2 px-2 py-0.5 rounded bg-black/75 text-[10px] font-mono text-white border border-white/10 flex items-center gap-1">
+                      <MapPin className="w-3 h-3 text-rose-400" />
+                      <span>{ev.city}</span>
+                    </div>
                   </div>
-                  <div className="absolute top-2 right-2 px-2 py-0.5 rounded bg-black/75 text-[10px] font-mono text-white border border-white/10 flex items-center gap-1">
-                    <MapPin className="w-3 h-3 text-rose-400" />
-                    <span>{ev.city}</span>
+                  <div className="p-4 space-y-1.5">
+                    <div className="text-[11px] font-mono text-amber-400">
+                      {ev.date} · {ev.time}
+                    </div>
+                    <h3 className="text-sm font-bold text-white">{ev.title}</h3>
+                    <p className="text-xs text-neutral-400 line-clamp-2">{ev.description}</p>
                   </div>
                 </div>
-                <div className="p-4 space-y-1.5">
-                  <div className="text-[11px] font-mono text-amber-400">
-                    {ev.date} · {ev.time}
-                  </div>
-                  <h3 className="text-sm font-bold text-white">{ev.title}</h3>
-                  <p className="text-xs text-neutral-400 line-clamp-2">{ev.description}</p>
-                </div>
-              </div>
 
-              <div className="px-4 py-3 border-t border-white/10 flex items-center justify-between text-xs">
-                <span className="font-mono text-neutral-300">{ev.price || 'Free'}</span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEditEvent(ev)}
-                    className="p-1.5 rounded-lg hover:bg-white/10 text-neutral-300 hover:text-white"
-                    title="Edit Event"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteEventTarget(ev)}
-                    className="p-1.5 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400"
-                    title="Delete Event"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                <div className="px-4 py-3 border-t border-white/10 flex items-center justify-between gap-2 text-xs">
+                  <span className="font-mono text-neutral-300 truncate">{ev.price || 'Free'}</span>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => handleMoveItem(eventsList, idx, -1, reorderEvents, 'Events')}
+                      className="p-1.5 rounded-lg hover:bg-white/10 disabled:opacity-25 text-neutral-300"
+                      title="Move Before"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === eventsList.length - 1}
+                      onClick={() => handleMoveItem(eventsList, idx, 1, reorderEvents, 'Events')}
+                      className="p-1.5 rounded-lg hover:bg-white/10 disabled:opacity-25 text-neutral-300"
+                      title="Move After"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = toggleEventActive(ev.id);
+                        if (onNotify) onNotify('info', `${next ? 'Enabled' : 'Disabled'} "${ev.title}"`);
+                      }}
+                      className={`p-1.5 rounded-lg transition-colors ${
+                        isEnabled
+                          ? 'hover:bg-white/10 text-emerald-400'
+                          : 'bg-white/5 hover:bg-white/10 text-neutral-400'
+                      }`}
+                      title={isEnabled ? 'Disable Event' : 'Enable Event'}
+                    >
+                      {isEnabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditEvent(ev)}
+                      className="p-1.5 rounded-lg hover:bg-white/10 text-neutral-300 hover:text-white"
+                      title="Edit Event"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteEventTarget(ev)}
+                      className="p-1.5 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400"
+                      title="Delete Event"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
       {/* Tab 2: Events Hero Video Slides */}
       {activeTab === 'slides' && (
         <div className="space-y-4">
-          {slidesList.map((sl) => (
-            <div
-              key={sl.id}
-              className="bg-[#0E131C] border border-white/10 rounded-2xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
-            >
-              <div className="flex items-start gap-4">
-                <img
-                  src={sl.poster || '/images/1st-dryrun.png'}
-                  alt={sl.title}
-                  className="w-32 h-20 rounded-xl object-cover border border-white/10 shrink-0"
-                  onError={(e) => {
-                    e.target.src = '/images/1st-dryrun.png';
-                  }}
-                />
-                <div className="space-y-1">
-                  <div className="text-[11px] font-mono text-amber-400">
-                    {sl.category} · {sl.city} · {sl.date}
-                  </div>
-                  <h3 className="text-sm font-bold text-white">{sl.title}</h3>
-                  <p className="text-xs text-neutral-400 line-clamp-2 max-w-2xl">{sl.description}</p>
-                  {sl.videoUrl && (
-                    <div className="text-[11px] font-mono text-cyan-400 truncate max-w-lg">
-                      MP4: {sl.videoUrl}
+          {slidesList.map((sl, idx) => {
+            const isEnabled = sl.isActive !== false;
+            return (
+              <div
+                key={sl.id}
+                className={`bg-[#0E131C] border rounded-2xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 transition-all ${
+                  isEnabled ? 'border-white/10' : 'border-white/5 opacity-60'
+                }`}
+              >
+                <div className="flex items-start gap-4">
+                  <img
+                    src={sl.poster || '/images/1st-dryrun.png'}
+                    alt={sl.title}
+                    className="w-32 h-20 rounded-xl object-cover border border-white/10 shrink-0"
+                    onError={(e) => {
+                      e.target.src = '/images/1st-dryrun.png';
+                    }}
+                  />
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-mono text-amber-400 flex items-center gap-2 flex-wrap">
+                      <span className="text-neutral-500">#{idx + 1}</span>
+                      <span>
+                        {sl.category} · {sl.city} · {sl.date}
+                      </span>
+                      {!isEnabled && (
+                        <span className="px-1.5 py-0.5 rounded bg-neutral-800 text-[10px] uppercase text-neutral-300">
+                          Disabled
+                        </span>
+                      )}
                     </div>
-                  )}
+                    <h3 className="text-sm font-bold text-white">{sl.title}</h3>
+                    <p className="text-xs text-neutral-400 line-clamp-2 max-w-2xl">{sl.description}</p>
+                    {sl.videoUrl && (
+                      <div className="text-[11px] font-mono text-cyan-400 truncate max-w-lg">
+                        MP4: {sl.videoUrl}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 self-end md:self-center shrink-0">
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => handleMoveItem(slidesList, idx, -1, reorderEventSlides, 'Event Slides')}
+                    className="p-1.5 rounded-lg hover:bg-white/10 disabled:opacity-25 text-neutral-300"
+                    title="Move Before"
+                  >
+                    <ArrowUp className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === slidesList.length - 1}
+                    onClick={() => handleMoveItem(slidesList, idx, 1, reorderEventSlides, 'Event Slides')}
+                    className="p-1.5 rounded-lg hover:bg-white/10 disabled:opacity-25 text-neutral-300"
+                    title="Move After"
+                  >
+                    <ArrowDown className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = toggleEventSlideActive(sl.id);
+                      if (onNotify) onNotify('info', `${next ? 'Enabled' : 'Disabled'} "${sl.title}"`);
+                    }}
+                    className={`p-1.5 rounded-lg transition-colors ${
+                      isEnabled
+                        ? 'hover:bg-white/10 text-emerald-400'
+                        : 'bg-white/5 hover:bg-white/10 text-neutral-400'
+                    }`}
+                    title={isEnabled ? 'Disable Slide' : 'Enable Slide'}
+                  >
+                    {isEnabled ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEditSlide(sl)}
+                    className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs text-white flex items-center gap-1.5"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteSlideTarget(sl)}
+                    className="p-1.5 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400"
+                    title="Delete Slide"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
-
-              <div className="flex items-center gap-2 self-end md:self-center">
-                <button
-                  type="button"
-                  onClick={() => handleOpenEditSlide(sl)}
-                  className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs text-white flex items-center gap-1.5"
-                >
-                  <Edit2 className="w-3.5 h-3.5" />
-                  <span>Edit Slide</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteSlideTarget(sl)}
-                  className="p-1.5 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -671,6 +792,37 @@ export function EventsAndSiteManager({ store, onNotify }) {
                 />
               </div>
 
+              <div>
+                <label className="block font-medium text-neutral-300 mb-1">Order / Placement</label>
+                <select
+                  value={eventPlacement}
+                  onChange={(e) => setEventPlacement(e.target.value)}
+                  className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                >
+                  {editingEvent && <option value="keep">Keep Current Position</option>}
+                  <option value="top">Top (First Event)</option>
+                  <option value="bottom">End (Last Event)</option>
+                  {eventsList
+                    .filter((item) => item.id !== editingEvent?.id)
+                    .map((item) => (
+                      <React.Fragment key={item.id}>
+                        <option value={`before:${item.id}`}>Before: {item.title}</option>
+                        <option value={`after:${item.id}`}>After: {item.title}</option>
+                      </React.Fragment>
+                    ))}
+                </select>
+              </div>
+
+              <label className="flex items-center gap-2 text-neutral-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={eventForm.isActive}
+                  onChange={(e) => setEventForm({ ...eventForm, isActive: e.target.checked })}
+                  className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500"
+                />
+                <span>Event active &amp; visible on public Events page</span>
+              </label>
+
               {eventError && (
                 <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-300">
                   {eventError}
@@ -789,6 +941,37 @@ export function EventsAndSiteManager({ store, onNotify }) {
                   className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white focus:outline-none focus:border-amber-500"
                 />
               </div>
+
+              <div>
+                <label className="block font-medium text-neutral-300 mb-1">Slide Order / Placement</label>
+                <select
+                  value={slidePlacement}
+                  onChange={(e) => setSlidePlacement(e.target.value)}
+                  className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                >
+                  {editingSlide && <option value="keep">Keep Current Position</option>}
+                  <option value="top">Top (First Slide)</option>
+                  <option value="bottom">End (Last Slide)</option>
+                  {slidesList
+                    .filter((item) => item.id !== editingSlide?.id)
+                    .map((item) => (
+                      <React.Fragment key={item.id}>
+                        <option value={`before:${item.id}`}>Before: {item.title}</option>
+                        <option value={`after:${item.id}`}>After: {item.title}</option>
+                      </React.Fragment>
+                    ))}
+                </select>
+              </div>
+
+              <label className="flex items-center gap-2 text-neutral-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={slideForm.isActive}
+                  onChange={(e) => setSlideForm({ ...slideForm, isActive: e.target.checked })}
+                  className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500"
+                />
+                <span>Video teaser active &amp; visible in Events slider</span>
+              </label>
 
               {slideError && (
                 <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-300">

@@ -36,6 +36,7 @@ export function AdminOverview({
   const supabaseConfig = getStoredSupabaseConfig();
 
   const totalShows = store.allShows?.length || 0;
+  const activeShowsCount = (store.allShows || []).filter((s) => s.isActive !== false).length;
   const totalEpisodes = Object.values(store.episodes || {}).reduce(
     (acc, curr) => acc + (curr?.length || 0),
     0
@@ -148,11 +149,11 @@ export function AdminOverview({
           </div>
           <div className="min-w-0">
             <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-white tabular-nums">
-              {totalShows}{' '}
+              {activeShowsCount}{' '}
               <span className="text-base font-normal text-neutral-500">/ {totalEpisodes}</span>
             </div>
             <div className="text-xs font-medium text-neutral-400 group-hover:text-neutral-200 mt-0.5 truncate">
-              Shows &amp; Active Episodes
+              Active Shows ({totalShows} total) &amp; Episodes
             </div>
           </div>
         </button>
@@ -260,7 +261,14 @@ export function AdminOverview({
                           }}
                         />
                         <div className="min-w-0">
-                          <div className="font-medium text-white line-clamp-1">{show.title}</div>
+                          <div className="font-medium text-white line-clamp-1 flex items-center gap-2">
+                            <span className="truncate">{show.title}</span>
+                            {show.isActive === false && (
+                              <span className="text-[10px] font-medium text-amber-400 shrink-0">
+                                (Disabled)
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[11px] text-neutral-500 font-mono truncate max-w-[200px]">
                             {show.id}
                           </div>

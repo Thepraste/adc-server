@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { getShowEpisodes } from '../data/episodesData';
+import { getEpisodesForShow } from '../services/contentStore';
 
 export function MovieCard({
   movie,
@@ -234,7 +234,7 @@ export function MovieCard({
               if (isEvent && movie?.duration) {
                 badgeText = movie.duration;
               } else {
-                const episodes = getShowEpisodes(movie) || [];
+                const episodes = getEpisodesForShow(movie, { includeDisabled: false }) || [];
                 if (episodes.length > 0) {
                   badgeText = `${episodes.length} ${episodes.length === 1 ? 'Episode' : 'Episodes'}`;
                 } else {
