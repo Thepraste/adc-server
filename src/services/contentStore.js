@@ -617,6 +617,22 @@ export async function pushToSupabase(store = getContentStore()) {
       disabledEvents: (store.events || []).filter((e) => e?.isActive === false).map((e) => String(e.id)),
       disabledEventSlides: (store.eventSlides || []).filter((s) => s?.isActive === false).map((s) => String(s.id)),
       disabledRadioAds: (store.radioAds || []).filter((a) => a?.isActive === false).map((a) => String(a.id)),
+      disabledChannelSchedules: (store.liveChannels || [])
+        .filter((ch) => ch?.showSchedule === false)
+        .map((ch) => String(ch.id)),
+      heroLinkMeta: Object.fromEntries(
+        (store.heroShows || [])
+          .filter((h) => h && h.id && (h.linkType || h.linkTarget || h.ctaLabel))
+          .map((h) => [
+            String(h.id),
+            {
+              linkType: h.linkType || 'show',
+              linkTarget: h.linkTarget || '',
+              ctaLabel: h.ctaLabel || '',
+            },
+          ])
+      ),
+      eventsExplicitlyEmpty: Array.isArray(store.events) && store.events.length === 0,
     };
 
     const settingsPayload = [
@@ -729,6 +745,9 @@ export async function fetchFromSupabase({ silent = false } = {}) {
       disabledEvents: new Set(),
       disabledEventSlides: new Set(),
       disabledRadioAds: new Set(),
+      disabledChannelSchedules: new Set(),
+      heroLinkMeta: {},
+      eventsExplicitlyEmpty: false,
     };
     if (settingsRes.data && settingsRes.data.length > 0) {
       settingsRes.data.forEach((row) => {
@@ -746,6 +765,15 @@ export async function fetchFromSupabase({ silent = false } = {}) {
           (row.value.disabledEvents || []).forEach((id) => visibility.disabledEvents.add(String(id)));
           (row.value.disabledEventSlides || []).forEach((id) => visibility.disabledEventSlides.add(String(id)));
           (row.value.disabledRadioAds || []).forEach((id) => visibility.disabledRadioAds.add(String(id)));
+          (row.value.disabledChannelSchedules || []).forEach((id) =>
+            visibility.disabledChannelSchedules.add(String(id))
+          );
+          if (row.value.heroLinkMeta && typeof row.value.heroLinkMeta === 'object') {
+            visibility.heroLinkMeta = row.value.heroLinkMeta;
+          }
+          if (row.value.eventsExplicitlyEmpty === true) {
+            visibility.eventsExplicitlyEmpty = true;
+          }
         }
       });
     }
@@ -818,25 +846,31 @@ export async function fetchFromSupabase({ silent = false } = {}) {
 
     if (heroRes.data && heroRes.data.length > 0) {
       recordsLoaded += heroRes.data.length;
-      updated.heroShows = heroRes.data.map((row) => ({
-        id: row.id,
-        title: row.title,
-        category: row.category,
-        youtubeId: row.youtube_id,
-        youtubeUrl: row.youtube_id ? `https://www.youtube.com/watch?v=${row.youtube_id}` : '',
-        videoUrl: row.video_url,
-        image: row.image,
-        backdrop: row.backdrop || row.image,
-        poster: row.poster || row.image,
-        description: row.description,
-        director: row.director || '',
-        genres: Array.isArray(row.genres) ? row.genres : [],
-        starring: Array.isArray(row.starring) ? row.starring : [],
-        duration: row.duration,
-        rating: row.rating,
-        matchScore: row.match_score,
-        isActive: row.is_active !== false,
-      }));
+      updated.heroShows = heroRes.data.map((row) => {
+        const meta = visibility.heroLinkMeta?.[String(row.id)] || {};
+        return {
+          id: row.id,
+          title: row.title,
+          category: row.category,
+          youtubeId: row.youtube_id,
+          youtubeUrl: row.youtube_id ? `https://www.youtube.com/watch?v=${row.youtube_id}` : '',
+          videoUrl: row.video_url,
+          image: row.image,
+          backdrop: row.backdrop || row.image,
+          poster: row.poster || row.image,
+          description: row.description,
+          director: row.director || '',
+          genres: Array.isArray(row.genres) ? row.genres : [],
+          starring: Array.isArray(row.starring) ? row.starring : [],
+          duration: row.duration,
+          rating: row.rating,
+          matchScore: row.match_score,
+          isActive: row.is_active !== false,
+          linkType: meta.linkType || 'show',
+          linkTarget: meta.linkTarget || '',
+          ctaLabel: meta.ctaLabel || '',
+        };
+      });
     }
 
     if (channelsRes.data && channelsRes.data.length > 0) {
@@ -854,6 +888,7 @@ export async function fetchFromSupabase({ silent = false } = {}) {
         fallbackEmbed: row.fallback_embed || '',
         officialUrl: row.official_url || '',
         isActive: row.is_active !== false,
+        showSchedule: !visibility.disabledChannelSchedules.has(String(row.id)),
       }));
       // Keep Home & Shows "On Now" row in exact sync with Live TV Channels
       updated.onNowShows = deriveOnNowShowsFromLiveChannels(updated.liveChannels, updated.onNowShows);
@@ -929,6 +964,8 @@ export async function fetchFromSupabase({ silent = false } = {}) {
         isLiveStreamed: row.is_live_streamed !== false,
         isActive: !visibility.disabledEvents.has(String(row.id)),
       }));
+    } else if (visibility.eventsExplicitlyEmpty) {
+      updated.events = [];
     }
 
     if (slidesRes.data && slidesRes.data.length > 0) {
@@ -1247,6 +1284,13 @@ export function upsertHeroBanner(bannerData, placement = 'keep') {
     poster: sanitizeMediaUrl(bannerData.poster || '') || safeImage,
     matchScore: parseInt(bannerData.matchScore, 10) || 98,
     isActive: bannerData.isActive !== false,
+    linkType: bannerData.linkType || 'show',
+    linkTarget: typeof bannerData.linkTarget === 'string'
+      ? (bannerData.linkType === 'external' || bannerData.linkType === 'video'
+          ? sanitizeMediaUrl(bannerData.linkTarget, true)
+          : bannerData.linkTarget.trim())
+      : '',
+    ctaLabel: (bannerData.ctaLabel || '').trim(),
     genres: Array.isArray(bannerData.genres)
       ? bannerData.genres
       : typeof bannerData.genres === 'string'
@@ -1320,7 +1364,13 @@ export function reorderHeroBanners(reorderedList) {
 // 4. Radio Stations & Sponsor Ads
 export function upsertRadioStation(stationData, placement = 'keep') {
   const store = getContentStore();
-  const id = stationData.id || `radio-${Date.now().toString(36)}`;
+  const sanitizedId = String(stationData.id || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const id = sanitizedId || `radio-${Date.now().toString(36)}`;
   const activeFlag = stationData.isLive !== false && stationData.isActive !== false;
   const completeStation = {
     ...stationData,
@@ -1405,6 +1455,14 @@ export function upsertRadioAd(adData, placement = 'keep') {
     videoUrl: sanitizeMediaUrl(adData.videoUrl || ''),
     qrUrl: sanitizeMediaUrl(adData.qrUrl || '', false) || 'https://africandiasporachannels.com',
     isActive: adData.isActive !== false,
+    showQrCode: adData.showQrCode !== false,
+    showQrLabel: adData.showQrLabel !== false,
+    showDateDetail: adData.showDateDetail !== false,
+    showPhoneDetail: adData.showPhoneDetail !== false,
+    showProgressBar: adData.showProgressBar !== false,
+    showHeader: adData.showHeader !== false,
+    showNavigation: adData.showNavigation !== false,
+    autoPlay: adData.autoPlay !== false,
   };
 
   const currentList = [...(store.radioAds || [])];
@@ -1488,6 +1546,7 @@ export function upsertLiveChannel(channelData, placement = 'keep') {
     category: channelData.category || 'Nigeria',
     country: channelData.country || 'Nigeria',
     isActive: channelData.isActive !== false,
+    showSchedule: channelData.showSchedule !== false,
   };
 
   const currentLive = [...(store.liveChannels || [])];
@@ -1542,6 +1601,33 @@ export function toggleLiveChannelActive(channelId) {
   };
   saveContentStore(newStore, true);
   return nextActive;
+}
+
+export function toggleLiveChannelSchedule(channelId) {
+  const store = getContentStore();
+  let nextShowSchedule = true;
+  let name = channelId;
+  const updatedLive = (store.liveChannels || []).map((ch) => {
+    if (ch.id === channelId) {
+      nextShowSchedule = ch.showSchedule === false;
+      name = ch.name || channelId;
+      return { ...ch, showSchedule: nextShowSchedule };
+    }
+    return ch;
+  });
+  const updatedOnNow = deriveOnNowShowsFromLiveChannels(updatedLive, store.onNowShows);
+  const newStore = {
+    ...store,
+    liveChannels: updatedLive,
+    onNowShows: updatedOnNow,
+    auditLogs: appendAuditLog(
+      'Live TV',
+      'SCHEDULE_TOGGLE',
+      `${nextShowSchedule ? 'Enabled' : 'Disabled'} program schedule for ${name}`
+    ),
+  };
+  saveContentStore(newStore, true);
+  return nextShowSchedule;
 }
 
 export function deleteLiveChannel(channelId) {
