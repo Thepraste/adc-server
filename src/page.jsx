@@ -19,6 +19,7 @@ import {
   findShowByIdOrSlug,
   findRadioStationByIdOrSlug,
 } from './utils/router';
+import { extractYouTubeId, sanitizeMediaUrl } from './utils/security';
 
 // Curated data with fallback default values
 import {
@@ -320,6 +321,69 @@ export default function AdcStreamingPage() {
     handleShowInteraction(show);
   };
 
+  const handleHeroBannerAction = (banner) => {
+    if (!banner) return;
+    const linkType = banner.linkType || 'show';
+    const target = (banner.linkTarget || '').trim();
+
+    if (linkType === 'tv' && target) {
+      stopRadioPlayback();
+      stopVideoAndTvPlayback();
+      setSelectedShowDetail(null);
+      setSelectedCategoryView(null);
+      setActiveTab('Live TV');
+      navigate(`/live-tv/${encodeURIComponent(target)}`);
+      showToast(`Opening live TV channel: ${banner.title}`);
+      return;
+    }
+
+    if (linkType === 'radio' && target) {
+      const station = findRadioStationByIdOrSlug(target);
+      if (station) {
+        handlePlayStation(station);
+        return;
+      }
+      navigate(`/radio/${encodeURIComponent(target)}`);
+      return;
+    }
+
+    if (linkType === 'video' && target) {
+      const ytId = extractYouTubeId(target);
+      const safeUrl = sanitizeMediaUrl(target, false);
+      if (!ytId && !safeUrl) {
+        showToast('Video link is unavailable.');
+        return;
+      }
+      const videoItem = {
+        id: banner.id || `hero-video-${Date.now()}`,
+        title: banner.title || 'Featured Video',
+        description: banner.description || '',
+        image: banner.image || banner.backdrop || banner.poster,
+        backdrop: banner.backdrop || banner.image,
+        poster: banner.poster || banner.image,
+        youtubeId: ytId || '',
+        streamUrl: ytId ? '' : safeUrl,
+        videoUrl: ytId ? '' : safeUrl,
+        duration: banner.duration || 'Video',
+        rating: banner.rating || 'ALL',
+        isLive: false,
+      };
+      stopRadioPlayback();
+      stopVideoAndTvPlayback();
+      setSelectedShowDetail(null);
+      setSelectedShow(videoItem);
+      setIsModalOpen(true);
+      return;
+    }
+
+    if (linkType === 'external') {
+      // Handled via safe <a target="_blank" rel="noopener noreferrer"> in HeroBanner
+      return;
+    }
+
+    handleShowInteraction(banner);
+  };
+
   // Radio Station Handlers:
   // - When any radio station is clicked, stop videos and open the full Radio Player with Sponsor Ads
   // - Pressing X on the full player minimizes it (keeps audio playing + bottom controls) and returns to the previous page
@@ -409,6 +473,10 @@ export default function AdcStreamingPage() {
   const filteredUpcomingEventsShows = useMemo(
     () => filterByQuery(upcomingEventsShows),
     [searchQuery, upcomingEventsShows]
+  );
+  const hasActiveEvents = useMemo(
+    () => !Array.isArray(store.events) || store.events.some((ev) => ev && ev.isActive !== false),
+    [store.events]
   );
   const filteredUpcomingCrackUpComedyShows = filteredUpcomingEventsShows;
 
@@ -644,8 +712,8 @@ export default function AdcStreamingPage() {
             {!searchQuery && (
               <HeroBanner
                 movies={heroShows}
-                onPlayMovie={handlePlayShow}
-                onOpenDetails={handleOpenDetails}
+                onPlayMovie={handleHeroBannerAction}
+                onOpenDetails={handleHeroBannerAction}
               />
             )}
 
@@ -688,15 +756,17 @@ export default function AdcStreamingPage() {
                 onSeeMoreRadio={() => handleSelectTab('Radio')}
               />
 
-              {/* Row 5: "Upcoming Events" */}
-              <VideoRow
-                title="Upcoming Events"
-                movies={filteredUpcomingEventsShows}
-                cardSize="large"
-                onPlayMovie={handlePlayShow}
-                onOpenDetails={handleOpenDetails}
-                onSeeMore={() => handleSelectTab('Events')}
-              />
+              {/* Row 5: "Upcoming Events" (Hidden automatically when no active events exist) */}
+              {hasActiveEvents && filteredUpcomingEventsShows.length > 0 && (
+                <VideoRow
+                  title="Upcoming Events"
+                  movies={filteredUpcomingEventsShows}
+                  cardSize="large"
+                  onPlayMovie={handlePlayShow}
+                  onOpenDetails={handleOpenDetails}
+                  onSeeMore={() => handleSelectTab('Events')}
+                />
+              )}
             </div>
           </div>
         )}
