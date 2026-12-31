@@ -10,7 +10,7 @@ export function EventsView({ onPlayMovie, onOpenDetails, onShowToast }) {
   const baseSlides = store.eventSlides && store.eventSlides.length > 0 ? store.eventSlides : DEFAULT_EVENT_SLIDES;
   const slides = baseSlides.filter((sl) => sl && sl.isActive !== false);
   const upcomingEvents = useMemo(() => {
-    const base = store.events && store.events.length > 0 ? store.events : DEFAULT_UPCOMING_EVENTS;
+    const base = Array.isArray(store.events) ? store.events : DEFAULT_UPCOMING_EVENTS;
     return base
       .filter((ev) => ev && ev.isActive !== false)
       .map((ev) => ({
@@ -219,6 +219,15 @@ export function EventsView({ onPlayMovie, onOpenDetails, onShowToast }) {
 
       {/* Events Grid */}
       <div className="max-w-[1920px] mx-auto px-4 sm:px-8 md:px-12 py-4">
+        {filteredEvents.length === 0 ? (
+          <div className="text-center py-16 px-4 rounded-2xl bg-[#121212] border border-neutral-800">
+            <Calendar className="w-10 h-10 text-neutral-600 mx-auto mb-3" />
+            <h3 className="text-lg font-bold text-white">No Upcoming Events</h3>
+            <p className="text-xs sm:text-sm text-neutral-400 mt-1">
+              Check back soon for upcoming concerts, comedy nights, and live gatherings.
+            </p>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredEvents.map((event) => {
             const safeTicketUrl = sanitizeMediaUrl(event.ticketUrl, false);
@@ -335,6 +344,7 @@ export function EventsView({ onPlayMovie, onOpenDetails, onShowToast }) {
             );
           })}
         </div>
+        )}
       </div>
     </div>
   );

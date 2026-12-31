@@ -34,6 +34,8 @@ export function VideoRow({
     }
   };
 
+  if (!movies || movies.length === 0) return null;
+
   return (
     <section className="relative py-2.5 sm:py-4 md:py-5 px-3 sm:px-8 md:px-12 lg:px-16 select-none group/row">
       {/* Category Header with Title and "See more >" */}

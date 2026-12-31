@@ -63,10 +63,21 @@ export function RadioPlayer({
 
   const safeAdIndex = adsList.length > 0 ? activeAdIndex % adsList.length : 0;
   const currentAd = adsList[safeAdIndex] || adsList[0] || {};
+  const showHeader = currentAd.showHeader !== false;
+  const showProgressBar = currentAd.showProgressBar !== false;
+  const showNavigation = currentAd.showNavigation !== false;
+  const showQrCode = currentAd.showQrCode !== false;
+  const showQrLabel = currentAd.showQrLabel !== false;
+  const showDateDetail = currentAd.showDateDetail !== false;
+  const showPhoneDetail = currentAd.showPhoneDetail !== false;
+  const adAutoPlay = currentAd.autoPlay !== false;
 
   // Ads carousel autoplay timer
   useEffect(() => {
-    if (isMinimized || !isAutoPlayEnabled || isAdPaused || adsList.length === 0) return;
+    if (isMinimized || !isAutoPlayEnabled || !adAutoPlay || isAdPaused || adsList.length === 0) {
+      if (!adAutoPlay) setAdProgress(0);
+      return;
+    }
 
     // 7.5 seconds for image ads, 11 seconds for video ad
     const duration = currentAd.type === 'video' ? 11000 : 7500;
@@ -87,7 +98,7 @@ export function RadioPlayer({
     return () => {
       clearInterval(timer);
     };
-  }, [isMinimized, isAutoPlayEnabled, isAdPaused, currentAd.type, safeAdIndex, adsList.length]);
+  }, [isMinimized, isAutoPlayEnabled, adAutoPlay, isAdPaused, currentAd.type, safeAdIndex, adsList.length]);
 
   const handlePrevAd = () => {
     if (adsList.length === 0) return;
@@ -270,19 +281,23 @@ export function RadioPlayer({
             onTouchStart={() => setIsAdPaused(true)}
             onTouchEnd={() => setIsAdPaused(false)}
           >
-            {/* Top Header Row within Player Stage */}
+            {/* Top Header Row within Player Stage (Always keeps Share + X minimize accessible) */}
             <div className="w-full flex items-center justify-between pb-1.5 text-xs">
               <div className="flex items-center gap-2">
-                <span className="text-white/90 font-medium text-xs sm:text-sm tracking-wide">
-                  Radio for you!
-                </span>
+                {showHeader && (
+                  <span className="text-white/90 font-medium text-xs sm:text-sm tracking-wide">
+                    Radio for you!
+                  </span>
+                )}
               </div>
 
               {/* City of the radio station, Copy Link & X (Minimize + Return to previous page) */}
-              <div className="flex items-center gap-2 sm:gap-2.5">
-                <span className="font-mono text-xs sm:text-sm md:text-base font-bold text-white tracking-widest uppercase">
-                  Live &ndash; {station?.city || 'Calabar'}
-                </span>
+              <div className="flex items-center gap-2 sm:gap-2.5 ml-auto">
+                {showHeader && (
+                  <span className="font-mono text-xs sm:text-sm md:text-base font-bold text-white tracking-widest uppercase">
+                    Live &ndash; {station?.city || 'Calabar'}
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={handleCopyStationLink}
@@ -309,41 +324,51 @@ export function RadioPlayer({
             </div>
 
             {/* Dynamic Multi-Color Progress Line */}
-            <div className="w-full h-[3px] bg-white/10 rounded-full overflow-hidden mb-3 sm:mb-4">
-              <div
-                className="h-full bg-gradient-to-r from-red-500 via-[#00a8e1] to-emerald-400 transition-all duration-100 ease-linear rounded-full"
-                style={{ width: `${adProgress}%` }}
-              />
-            </div>
+            {showProgressBar && (
+              <div className="w-full h-[3px] bg-white/10 rounded-full overflow-hidden mb-3 sm:mb-4">
+                <div
+                  className="h-full bg-gradient-to-r from-red-500 via-[#00a8e1] to-emerald-400 transition-all duration-100 ease-linear rounded-full"
+                  style={{ width: `${adProgress}%` }}
+                />
+              </div>
+            )}
 
             {/* Central Media Layout with Prev/Next Controls, Flyer, and QR Code Space */}
             <div className="flex-1 w-full flex items-center justify-center my-auto relative px-2 sm:px-12">
               
               {/* Prev Ad Arrow */}
-              <button
-                type="button"
-                onClick={handlePrevAd}
-                className="flex absolute left-0 sm:left-2 md:left-6 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-black/80 hover:bg-black border border-white/20 text-white items-center justify-center transition-all opacity-80 hover:opacity-100 hover:scale-105 cursor-pointer backdrop-blur-sm shadow-xl"
-                title="Previous Ad"
-              >
-                <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
-              </button>
+              {showNavigation && (
+                <button
+                  type="button"
+                  onClick={handlePrevAd}
+                  className="flex absolute left-0 sm:left-2 md:left-6 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-black/80 hover:bg-black border border-white/20 text-white items-center justify-center transition-all opacity-80 hover:opacity-100 hover:scale-105 cursor-pointer backdrop-blur-sm shadow-xl"
+                  title="Previous Ad"
+                >
+                  <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+                </button>
+              )}
 
               {/* Next Ad Arrow */}
-              <button
-                type="button"
-                onClick={handleNextAd}
-                className="flex absolute right-0 sm:right-2 md:right-6 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-black/80 hover:bg-black border border-white/20 text-white items-center justify-center transition-all opacity-80 hover:opacity-100 hover:scale-105 cursor-pointer backdrop-blur-sm shadow-xl"
-                title="Next Ad"
-              >
-                <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
-              </button>
+              {showNavigation && (
+                <button
+                  type="button"
+                  onClick={handleNextAd}
+                  className="flex absolute right-0 sm:right-2 md:right-6 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-black/80 hover:bg-black border border-white/20 text-white items-center justify-center transition-all opacity-80 hover:opacity-100 hover:scale-105 cursor-pointer backdrop-blur-sm shadow-xl"
+                  title="Next Ad"
+                >
+                  <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
+                </button>
+              )}
 
-              {/* Center Group: Flyer + QR Code space side by side */}
+              {/* Center Group: Flyer + optional QR Code space side by side */}
               <div className="flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-6 md:gap-10 max-w-4xl mx-auto w-full">
                 
                 {/* 1. Flyer / Video Container */}
-                <div className="relative rounded-2xl overflow-hidden shadow-2xl border border-white/10 group bg-neutral-950 flex items-center justify-center max-w-[460px] lg:max-w-[530px] max-h-[38vh] sm:max-h-[44vh] md:max-h-[48vh]">
+                <div
+                  className={`relative rounded-2xl overflow-hidden shadow-2xl border border-white/10 group bg-neutral-950 flex items-center justify-center max-h-[38vh] sm:max-h-[44vh] md:max-h-[48vh] ${
+                    showQrCode ? 'max-w-[460px] lg:max-w-[530px]' : 'max-w-[680px] w-full'
+                  }`}
+                >
                   {currentAd.type === 'video' && currentAd.videoUrl ? (
                     /* Video Ad Container */
                     <div className="relative aspect-[16/9] w-full rounded-2xl overflow-hidden bg-black">
@@ -382,62 +407,74 @@ export function RadioPlayer({
                   )}
                 </div>
 
-                {/* 2. Space for the QR Code with "SCAN TO" label underneath */}
-                <div className="flex flex-col items-center justify-center flex-shrink-0">
-                  <div className="bg-white p-2.5 sm:p-3 rounded-xl sm:rounded-2xl shadow-2xl border border-neutral-200/40 flex flex-col items-center">
-                    <QRCodeSVG
-                      value={currentAd.qrUrl || 'https://africandiasporachannels.com'}
-                      size={135}
-                      className="w-24 h-24 sm:w-32 sm:h-32 md:w-36 md:h-36"
-                      bgColor="#ffffff"
-                      fgColor="#000000"
-                      level="M"
-                    />
-                    <div className="w-full bg-white pt-2 pb-0.5 border-t border-neutral-100 flex items-center justify-center">
-                      <span className="font-mono text-xs sm:text-sm font-black text-black tracking-widest uppercase">
-                        {currentAd.qrLabel || 'SCAN TO'}
-                      </span>
+                {/* 2. Space for the QR Code with optional label underneath */}
+                {showQrCode && (
+                  <div className="flex flex-col items-center justify-center flex-shrink-0">
+                    <div className="bg-white p-2.5 sm:p-3 rounded-xl sm:rounded-2xl shadow-2xl border border-neutral-200/40 flex flex-col items-center">
+                      <QRCodeSVG
+                        value={currentAd.qrUrl || 'https://africandiasporachannels.com'}
+                        size={135}
+                        className="w-24 h-24 sm:w-32 sm:h-32 md:w-36 md:h-36"
+                        bgColor="#ffffff"
+                        fgColor="#000000"
+                        level="M"
+                      />
+                      {showQrLabel && (
+                        <div className="w-full bg-white pt-2 pb-0.5 border-t border-neutral-100 flex items-center justify-center">
+                          <span className="font-mono text-xs sm:text-sm font-black text-black tracking-widest uppercase">
+                            {currentAd.qrLabel || 'SCAN TO'}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
-                </div>
+                )}
 
               </div>
 
             </div>
 
             {/* Text beneath the flyer carrying details on the ads */}
-            <div className="w-full text-center mt-3 sm:mt-4 space-y-1 font-mono select-text px-4">
-              <div className="text-xs sm:text-sm md:text-base font-bold text-white tracking-widest flex items-center justify-center gap-2 sm:gap-4 flex-wrap">
-                <span>
-                  {currentAd.dateDetail || `${currentAd.date || 'OCT 9'}    |    ${currentAd.time || '10:00pm WAT'}    |    Gate:  ${currentAd.entry || 'Free'}`}
-                </span>
+            {(showDateDetail || showPhoneDetail) && (
+              <div className="w-full text-center mt-3 sm:mt-4 space-y-1 font-mono select-text px-4">
+                {showDateDetail && (
+                  <div className="text-xs sm:text-sm md:text-base font-bold text-white tracking-widest flex items-center justify-center gap-2 sm:gap-4 flex-wrap">
+                    <span>
+                      {currentAd.dateDetail || `${currentAd.date || 'OCT 9'}    |    ${currentAd.time || '10:00pm WAT'}    |    Gate:  ${currentAd.entry || 'Free'}`}
+                    </span>
+                  </div>
+                )}
+                {showPhoneDetail && (
+                  <div className="text-xs sm:text-sm md:text-base text-neutral-200 font-bold tracking-widest">
+                    <span>
+                      {currentAd.phoneDetail || `${currentAd.phone || '234 916 847 9466'}    or    ${currentAd.altPhone || '234 707 185 8592'}`}
+                    </span>
+                  </div>
+                )}
               </div>
-              <div className="text-xs sm:text-sm md:text-base text-neutral-200 font-bold tracking-widest">
-                <span>
-                  {currentAd.phoneDetail || `${currentAd.phone || '234 916 847 9466'}    or    ${currentAd.altPhone || '234 707 185 8592'}`}
-                </span>
-              </div>
-            </div>
+            )}
 
             {/* Bottom Dots Indicator */}
-            <div className="flex items-center justify-center gap-2 pt-2 pb-1">
-              {adsList.map((ad, idx) => (
-                <button
-                  key={ad.id}
-                  type="button"
-                  onClick={() => {
-                    setAdProgress(0);
-                    setActiveAdIndex(idx);
-                  }}
-                  className={`h-1.5 transition-all cursor-pointer ${
-                    safeAdIndex === idx
-                      ? 'w-7 sm:w-8 bg-[#00a8e1] rounded-full'
-                      : 'w-1.5 sm:w-2 bg-neutral-600 hover:bg-neutral-400 rounded-full'
-                  }`}
-                  title={`Go to ${ad.title}`}
-                />
-              ))}
-            </div>
+            {showNavigation && (
+              <div className="flex items-center justify-center gap-2 pt-2 pb-1">
+                {adsList.map((ad, idx) => (
+                  <button
+                    key={ad.id}
+                    type="button"
+                    onClick={() => {
+                      setAdProgress(0);
+                      setActiveAdIndex(idx);
+                    }}
+                    className={`h-1.5 transition-all cursor-pointer ${
+                      safeAdIndex === idx
+                        ? 'w-7 sm:w-8 bg-[#00a8e1] rounded-full'
+                        : 'w-1.5 sm:w-2 bg-neutral-600 hover:bg-neutral-400 rounded-full'
+                    }`}
+                    title={`Go to ${ad.title}`}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         )}
 

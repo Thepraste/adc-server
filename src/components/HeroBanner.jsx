@@ -1,5 +1,42 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Play, Volume2, VolumeX, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Play, Volume2, VolumeX, ChevronLeft, ChevronRight, Tv, Radio, ExternalLink } from 'lucide-react';
+import { sanitizeMediaUrl } from '../utils/security';
+
+function getHeroCtaConfig(movie) {
+  const linkType = movie?.linkType || 'show';
+  const rawTarget = (movie?.linkTarget || '').trim();
+  const externalHref = linkType === 'external' ? sanitizeMediaUrl(rawTarget, false) : '';
+
+  let defaultLabel = 'Watch on ADC';
+  let Icon = Play;
+  let iconClass = 'w-5 h-5 fill-current text-black';
+
+  if (linkType === 'tv') {
+    defaultLabel = 'Watch Live';
+    Icon = Tv;
+    iconClass = 'w-5 h-5 text-black';
+  } else if (linkType === 'radio') {
+    defaultLabel = 'Listen Live';
+    Icon = Radio;
+    iconClass = 'w-5 h-5 text-black';
+  } else if (linkType === 'video') {
+    defaultLabel = 'Watch Video';
+    Icon = Play;
+    iconClass = 'w-5 h-5 fill-current text-black';
+  } else if (linkType === 'external') {
+    defaultLabel = 'Visit Link';
+    Icon = ExternalLink;
+    iconClass = 'w-5 h-5 text-black';
+  }
+
+  return {
+    linkType,
+    externalHref,
+    label: (movie?.ctaLabel || '').trim() || defaultLabel,
+    Icon,
+    iconClass,
+  };
+}
 
 export function HeroBanner({
   movies = [],
@@ -85,6 +122,38 @@ export function HeroBanner({
       {activeMovies.map((movie, index) => {
         const isActive = index === safeIndex;
         const hasVideo = Boolean(movie.videoUrl);
+        const { linkType, externalHref, label, Icon, iconClass } = getHeroCtaConfig(movie);
+        const isExternal = linkType === 'external' && Boolean(externalHref);
+
+        const mediaContent = (
+          <>
+            {/* Backdrop Image */}
+            <img
+              src={movie.backdrop || movie.poster || movie.image}
+              alt={movie.title}
+              className={`w-full h-full object-cover object-center block transition-opacity duration-700 ${
+                viewMode === 'video' && hasVideo ? 'opacity-0' : 'opacity-100'
+              }`}
+              referrerPolicy="no-referrer"
+            />
+
+            {/* Video Element: Plays seamlessly in background, fully proportional with object-cover */}
+            {hasVideo && (
+              <video
+                ref={(el) => (videoRefs.current[index] = el)}
+                src={movie.videoUrl}
+                poster={movie.backdrop || movie.poster || movie.image}
+                autoPlay={isActive && viewMode === 'video'}
+                loop
+                muted={isMuted}
+                playsInline
+                className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-700 ${
+                  viewMode === 'video' ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                }`}
+              />
+            )}
+          </>
+        );
 
         return (
           <div
@@ -95,37 +164,25 @@ export function HeroBanner({
             aria-hidden={!isActive}
           >
             {/* Background Container: Proportional object-cover (Never stretched or distorted) */}
-            <div
-              onClick={() => onPlayMovie && onPlayMovie(movie)}
-              className="absolute inset-0 w-full h-full overflow-hidden bg-black cursor-pointer group/hero-slide"
-              title={`View ${movie.title}`}
-            >
-              {/* Backdrop Image */}
-              <img
-                src={movie.backdrop || movie.poster || movie.image}
-                alt={movie.title}
-                className={`w-full h-full object-cover object-center block transition-opacity duration-700 ${
-                  viewMode === 'video' && hasVideo ? 'opacity-0' : 'opacity-100'
-                }`}
-                referrerPolicy="no-referrer"
-              />
-
-              {/* Video Element: Plays seamlessly in background, fully proportional with object-cover */}
-              {hasVideo && (
-                <video
-                  ref={(el) => (videoRefs.current[index] = el)}
-                  src={movie.videoUrl}
-                  poster={movie.backdrop || movie.poster || movie.image}
-                  autoPlay={isActive && viewMode === 'video'}
-                  loop
-                  muted={isMuted}
-                  playsInline
-                  className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-700 ${
-                    viewMode === 'video' ? 'opacity-100' : 'opacity-0 pointer-events-none'
-                  }`}
-                />
-              )}
-            </div>
+            {isExternal ? (
+              <a
+                href={externalHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block absolute inset-0 w-full h-full overflow-hidden bg-black cursor-pointer group/hero-slide"
+                title={`Visit ${movie.title}`}
+              >
+                {mediaContent}
+              </a>
+            ) : (
+              <div
+                onClick={() => onPlayMovie && onPlayMovie(movie)}
+                className="absolute inset-0 w-full h-full overflow-hidden bg-black cursor-pointer group/hero-slide"
+                title={`View ${movie.title}`}
+              >
+                {mediaContent}
+              </div>
+            )}
 
             {/* Overlaid Hero Content (No dark gradients overlay per request) */}
             <div className="absolute inset-0 z-10 max-w-[1920px] mx-auto h-full flex flex-col justify-end px-4 sm:px-8 md:px-12 lg:px-16 pb-3 sm:pb-6 md:pb-8 pointer-events-none">
@@ -135,27 +192,54 @@ export function HeroBanner({
                 
                 {/* CTA Action Button */}
                 <div className="flex items-center gap-3 pt-1 sm:pt-4 flex-wrap pointer-events-auto">
-                  {/* Mobile-only: Play button with just a play icon */}
-                  <button
-                    type="button"
-                    id={`hero-watch-btn-mobile-${movie.id}`}
-                    onClick={() => onPlayMovie && onPlayMovie(movie)}
-                    className="sm:hidden flex items-center justify-center w-11 h-11 rounded-full bg-white hover:bg-neutral-100 text-black shadow-[0_4px_24px_rgba(0,0,0,0.8)] transition-all transform active:scale-95 cursor-pointer"
-                    aria-label={`Play ${movie.title}`}
-                  >
-                    <Play className="w-5 h-5 fill-current text-black ml-0.5" />
-                  </button>
+                  {isExternal ? (
+                    <>
+                      <a
+                        id={`hero-watch-btn-mobile-${movie.id}`}
+                        href={externalHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="sm:hidden flex items-center justify-center w-11 h-11 rounded-full bg-white hover:bg-neutral-100 text-black shadow-[0_4px_24px_rgba(0,0,0,0.8)] transition-all transform active:scale-95 cursor-pointer"
+                        aria-label={`${label} - ${movie.title}`}
+                      >
+                        <Icon className="w-5 h-5 text-black" />
+                      </a>
+                      <a
+                        id={`hero-watch-btn-${movie.id}`}
+                        href={externalHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hidden sm:flex items-center justify-center gap-2 bg-white hover:bg-neutral-100 text-black font-black px-7 py-3.5 rounded-lg shadow-[0_4px_24px_rgba(0,0,0,0.8)] transition-all transform hover:scale-105 active:scale-95 cursor-pointer text-base min-h-[44px]"
+                      >
+                        <Icon className={iconClass} />
+                        <span>{label}</span>
+                      </a>
+                    </>
+                  ) : (
+                    <>
+                      {/* Mobile-only: icon button */}
+                      <button
+                        type="button"
+                        id={`hero-watch-btn-mobile-${movie.id}`}
+                        onClick={() => onPlayMovie && onPlayMovie(movie)}
+                        className="sm:hidden flex items-center justify-center w-11 h-11 rounded-full bg-white hover:bg-neutral-100 text-black shadow-[0_4px_24px_rgba(0,0,0,0.8)] transition-all transform active:scale-95 cursor-pointer"
+                        aria-label={`${label} - ${movie.title}`}
+                      >
+                        <Icon className={`${iconClass} ${linkType === 'show' || linkType === 'video' ? 'ml-0.5' : ''}`} />
+                      </button>
 
-                  {/* Desktop: Full Watch on ADC button */}
-                  <button
-                    type="button"
-                    id={`hero-watch-btn-${movie.id}`}
-                    onClick={() => onPlayMovie && onPlayMovie(movie)}
-                    className="hidden sm:flex items-center justify-center gap-2 bg-white hover:bg-neutral-100 text-black font-black px-7 py-3.5 rounded-lg shadow-[0_4px_24px_rgba(0,0,0,0.8)] transition-all transform hover:scale-105 active:scale-95 cursor-pointer text-base min-h-[44px]"
-                  >
-                    <Play className="w-5 h-5 fill-current text-black" />
-                    <span>Watch on ADC</span>
-                  </button>
+                      {/* Desktop: Full CTA button */}
+                      <button
+                        type="button"
+                        id={`hero-watch-btn-${movie.id}`}
+                        onClick={() => onPlayMovie && onPlayMovie(movie)}
+                        className="hidden sm:flex items-center justify-center gap-2 bg-white hover:bg-neutral-100 text-black font-black px-7 py-3.5 rounded-lg shadow-[0_4px_24px_rgba(0,0,0,0.8)] transition-all transform hover:scale-105 active:scale-95 cursor-pointer text-base min-h-[44px]"
+                      >
+                        <Icon className={iconClass} />
+                        <span>{label}</span>
+                      </button>
+                    </>
+                  )}
                 </div>
 
               </div>

@@ -516,7 +516,9 @@ export function LiveTvView({
                     {activeChannel.name}
                   </h3>
                   <span className="text-[10px] sm:text-xs text-blue-200 font-medium truncate block">
-                    Now: {activeChannelWatData.activeProgram.title} ({activeChannelWatData.activeProgram.timeSlot})
+                    {activeChannel.showSchedule === false
+                      ? 'Live Broadcast'
+                      : `Now: ${activeChannelWatData.activeProgram.title} (${activeChannelWatData.activeProgram.timeSlot})`}
                   </span>
                 </div>
               </div>
@@ -645,7 +647,7 @@ export function LiveTvView({
                     </div>
                     <div className="min-w-0 flex-1">
                       <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider block">
-                        ● Broadcasting Live (WAT)
+                        {activeChannel.showSchedule === false ? '● Broadcasting Live 24/7' : '● Broadcasting Live (WAT)'}
                       </span>
                       <h3 className="text-sm sm:text-base font-extrabold text-white truncate">
                         {activeChannel.name}
@@ -653,70 +655,97 @@ export function LiveTvView({
                     </div>
                   </div>
 
-                  {/* Active Program Card */}
-                  <div className="bg-white/5 rounded-xl p-3 sm:p-3.5 border border-white/10 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-[#00a8e1] font-bold flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                        <span>ON NOW: {activeChannelWatData.activeProgram.timeLeft}</span>
-                      </span>
-                      <span className="text-blue-200 font-mono text-[11px]">
-                        {activeChannelWatData.activeProgram.timeSlot}
-                      </span>
+                  {activeChannel.showSchedule === false ? (
+                    <div className="bg-white/5 rounded-xl p-4 border border-white/10 space-y-2.5">
+                      <div className="flex items-center gap-2 text-xs text-[#00a8e1] font-bold">
+                        <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                        <span>LIVE BROADCAST</span>
+                      </div>
+                      <h4 className="text-base sm:text-lg font-black text-white leading-snug">
+                        {activeChannel.name}
+                      </h4>
+                      <p className="text-xs text-neutral-300 leading-relaxed">
+                        Streaming live 24/7 on African Diaspora Channels.
+                      </p>
+                      <div className="pt-2 border-t border-white/10 flex flex-wrap items-center gap-2 text-[11px] text-blue-200 font-semibold">
+                        <span className="px-2.5 py-1 rounded bg-blue-900/40 border border-blue-400/20">
+                          {activeChannel.country || 'Nigeria'}
+                        </span>
+                        {activeChannel.category && (
+                          <span className="px-2.5 py-1 rounded bg-blue-900/40 border border-blue-400/20">
+                            {activeChannel.category}
+                          </span>
+                        )}
+                      </div>
                     </div>
-
-                    <h4 className="text-base sm:text-lg font-black text-white leading-snug">
-                      {activeChannelWatData.activeProgram.title}
-                    </h4>
-
-                    <p className="text-xs text-neutral-200 line-clamp-3 leading-relaxed">
-                      {activeChannelWatData.activeProgram.description}
-                    </p>
-
-                    {/* Progress Bar */}
-                    <div className="w-full bg-black/60 h-2 rounded-full overflow-hidden mt-2 border border-white/5">
-                      <div 
-                        className="bg-red-600 h-full rounded-full transition-all duration-500" 
-                        style={{ width: `${activeChannelWatData.activeProgram.progressPercent}%` }} 
-                      />
-                    </div>
-                  </div>
-
-                  {/* Other Program Schedule For The Day */}
-                  <div className="space-y-2 pt-1">
-                    <div className="flex items-center justify-between text-xs text-blue-200 font-bold border-b border-white/10 pb-1.5">
-                      <span className="flex items-center gap-1.5 text-white font-extrabold">
-                        <Calendar className="w-3.5 h-3.5 text-[#00a8e1]" />
-                        <span>Today&apos;s Program Schedule (WAT)</span>
-                      </span>
-                      <span className="text-[11px] text-neutral-400 font-mono">
-                        {activeChannelWatData.upcomingToday.length} more today
-                      </span>
-                    </div>
-
-                    <div className="space-y-1.5 max-h-[190px] sm:max-h-[220px] overflow-y-auto pr-1 no-scrollbar">
-                      {activeChannelWatData.upcomingToday.map((prog, pIdx) => (
-                        <div
-                          key={pIdx}
-                          onClick={() => setSelectedUpcomingProgram({ channel: activeChannel, program: prog })}
-                          className="p-2 sm:p-2.5 rounded-lg bg-black/40 border border-white/5 hover:border-blue-400/30 flex items-start justify-between gap-2 text-xs transition-colors cursor-pointer group"
-                          title={`${prog.title} (${prog.time}) - Click for details`}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <span className="font-bold text-white block truncate group-hover:text-blue-200">
-                              {prog.title}
-                            </span>
-                            <span className="text-[11px] text-neutral-400 line-clamp-1 mt-0.5">
-                              {prog.description}
-                            </span>
-                          </div>
-                          <span className="font-mono text-[11px] text-[#00a8e1] font-semibold whitespace-nowrap bg-blue-900/40 px-2 py-0.5 rounded">
-                            {prog.time}
+                  ) : (
+                    <>
+                      {/* Active Program Card */}
+                      <div className="bg-white/5 rounded-xl p-3 sm:p-3.5 border border-white/10 space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-[#00a8e1] font-bold flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                            <span>ON NOW: {activeChannelWatData.activeProgram.timeLeft}</span>
+                          </span>
+                          <span className="text-blue-200 font-mono text-[11px]">
+                            {activeChannelWatData.activeProgram.timeSlot}
                           </span>
                         </div>
-                      ))}
-                    </div>
-                  </div>
+
+                        <h4 className="text-base sm:text-lg font-black text-white leading-snug">
+                          {activeChannelWatData.activeProgram.title}
+                        </h4>
+
+                        <p className="text-xs text-neutral-200 line-clamp-3 leading-relaxed">
+                          {activeChannelWatData.activeProgram.description}
+                        </p>
+
+                        {/* Progress Bar */}
+                        <div className="w-full bg-black/60 h-2 rounded-full overflow-hidden mt-2 border border-white/5">
+                          <div 
+                            className="bg-red-600 h-full rounded-full transition-all duration-500" 
+                            style={{ width: `${activeChannelWatData.activeProgram.progressPercent}%` }} 
+                          />
+                        </div>
+                      </div>
+
+                      {/* Other Program Schedule For The Day */}
+                      <div className="space-y-2 pt-1">
+                        <div className="flex items-center justify-between text-xs text-blue-200 font-bold border-b border-white/10 pb-1.5">
+                          <span className="flex items-center gap-1.5 text-white font-extrabold">
+                            <Calendar className="w-3.5 h-3.5 text-[#00a8e1]" />
+                            <span>Today&apos;s Program Schedule (WAT)</span>
+                          </span>
+                          <span className="text-[11px] text-neutral-400 font-mono">
+                            {activeChannelWatData.upcomingToday.length} more today
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5 max-h-[190px] sm:max-h-[220px] overflow-y-auto pr-1 no-scrollbar">
+                          {activeChannelWatData.upcomingToday.map((prog, pIdx) => (
+                            <div
+                              key={pIdx}
+                              onClick={() => setSelectedUpcomingProgram({ channel: activeChannel, program: prog })}
+                              className="p-2 sm:p-2.5 rounded-lg bg-black/40 border border-white/5 hover:border-blue-400/30 flex items-start justify-between gap-2 text-xs transition-colors cursor-pointer group"
+                              title={`${prog.title} (${prog.time}) - Click for details`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <span className="font-bold text-white block truncate group-hover:text-blue-200">
+                                  {prog.title}
+                                </span>
+                                <span className="text-[11px] text-neutral-400 line-clamp-1 mt-0.5">
+                                  {prog.description}
+                                </span>
+                              </div>
+                              <span className="font-mono text-[11px] text-[#00a8e1] font-semibold whitespace-nowrap bg-blue-900/40 px-2 py-0.5 rounded">
+                                {prog.time}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
 
                 </div>
 
@@ -847,62 +876,78 @@ export function LiveTvView({
                     </button>
                   </div>
 
-                  {/* Airing Now Active Container (Dynamically selected by West Africa Time) */}
-                  <div
-                    onClick={() => handleTuneIntoChannel(channel, `Now showing: ${activeProg.title}`)}
-                    className="bg-[#18467a] hover:bg-[#1f5799] rounded-lg p-3 border border-blue-300/20 hover:border-[#00a8e1] cursor-pointer active:scale-95 transition-all duration-200 space-y-1.5 overflow-hidden shadow-sm"
-                  >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-[#00a8e1] font-bold">
-                        ● LIVE NOW ({activeProg.timeLeft})
-                      </span>
-                      <span className="text-blue-200 text-[11px] font-mono">
-                        {activeProg.timeSlot}
-                      </span>
-                    </div>
-
-                    <p className="text-sm font-bold text-white leading-snug">
-                      {activeProg.title}
-                    </p>
-
-                    {/* Red progress line */}
-                    <div className="w-full bg-neutral-800/80 h-[3px] rounded-full overflow-hidden mt-1.5">
-                      <div 
-                        className="bg-red-600 h-full rounded-full transition-all duration-500" 
-                        style={{ width: `${activeProg.progressPercent}%` }} 
-                      />
-                    </div>
-                  </div>
-
-                  {/* Upcoming Schedule Accordion Toggle */}
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => setExpandedChannelId(isExpanded ? null : channel.id)}
-                      className="w-full py-1 text-center text-[11px] text-blue-200 hover:text-white font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                  {/* Airing Now Active Container */}
+                  {channel.showSchedule === false ? (
+                    <div
+                      onClick={() => handleTuneIntoChannel(channel, `Watching live: ${channel.name}`)}
+                      className="bg-[#18467a] hover:bg-[#1f5799] rounded-lg p-3 border border-blue-300/20 hover:border-[#00a8e1] cursor-pointer active:scale-95 transition-all duration-200 space-y-1 overflow-hidden shadow-sm"
                     >
-                      <span>{isExpanded ? 'Hide Schedule' : `Next: ${channelWatData.upcomingToday[0]?.title || 'Upcoming Shows'}`}</span>
-                      <ChevronRight className={`w-3.5 h-3.5 transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
-                    </button>
-
-                    {isExpanded && (
-                      <div className="mt-2 space-y-1.5 pt-2 border-t border-blue-400/20 animate-in fade-in duration-200">
-                        {channelWatData.upcomingToday.map((prog, pIdx) => (
-                          <div
-                            key={pIdx}
-                            onClick={() => setSelectedUpcomingProgram({ channel, program: prog })}
-                            className="flex items-center justify-between text-xs p-2 rounded bg-[#0e2d52] hover:bg-[#164375] transition-all cursor-pointer border border-blue-400/10 hover:border-blue-400/40 gap-2 group"
-                            title={`${prog.title} - Click for upcoming details`}
-                          >
-                            <span className="font-bold text-white truncate flex-1 min-w-0 group-hover:text-blue-200">
-                              {prog.title}
-                            </span>
-                            <Info className="w-3.5 h-3.5 text-blue-300 opacity-60 group-hover:opacity-100 flex-shrink-0" />
-                          </div>
-                        ))}
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-[#00a8e1] font-bold">● LIVE NOW</span>
                       </div>
-                    )}
-                  </div>
+                      <p className="text-sm font-bold text-white leading-snug">
+                        Watch Live: {channel.name}
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div
+                        onClick={() => handleTuneIntoChannel(channel, `Now showing: ${activeProg.title}`)}
+                        className="bg-[#18467a] hover:bg-[#1f5799] rounded-lg p-3 border border-blue-300/20 hover:border-[#00a8e1] cursor-pointer active:scale-95 transition-all duration-200 space-y-1.5 overflow-hidden shadow-sm"
+                      >
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-[#00a8e1] font-bold">
+                            ● LIVE NOW ({activeProg.timeLeft})
+                          </span>
+                          <span className="text-blue-200 text-[11px] font-mono">
+                            {activeProg.timeSlot}
+                          </span>
+                        </div>
+
+                        <p className="text-sm font-bold text-white leading-snug">
+                          {activeProg.title}
+                        </p>
+
+                        {/* Red progress line */}
+                        <div className="w-full bg-neutral-800/80 h-[3px] rounded-full overflow-hidden mt-1.5">
+                          <div 
+                            className="bg-red-600 h-full rounded-full transition-all duration-500" 
+                            style={{ width: `${activeProg.progressPercent}%` }} 
+                          />
+                        </div>
+                      </div>
+
+                      {/* Upcoming Schedule Accordion Toggle */}
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setExpandedChannelId(isExpanded ? null : channel.id)}
+                          className="w-full py-1 text-center text-[11px] text-blue-200 hover:text-white font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <span>{isExpanded ? 'Hide Schedule' : `Next: ${channelWatData.upcomingToday[0]?.title || 'Upcoming Shows'}`}</span>
+                          <ChevronRight className={`w-3.5 h-3.5 transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
+                        </button>
+
+                        {isExpanded && (
+                          <div className="mt-2 space-y-1.5 pt-2 border-t border-blue-400/20 animate-in fade-in duration-200">
+                            {channelWatData.upcomingToday.map((prog, pIdx) => (
+                              <div
+                                key={pIdx}
+                                onClick={() => setSelectedUpcomingProgram({ channel, program: prog })}
+                                className="flex items-center justify-between text-xs p-2 rounded bg-[#0e2d52] hover:bg-[#164375] transition-all cursor-pointer border border-blue-400/10 hover:border-blue-400/40 gap-2 group"
+                                title={`${prog.title} - Click for upcoming details`}
+                              >
+                                <span className="font-bold text-white truncate flex-1 min-w-0 group-hover:text-blue-200">
+                                  {prog.title}
+                                </span>
+                                <Info className="w-3.5 h-3.5 text-blue-300 opacity-60 group-hover:opacity-100 flex-shrink-0" />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
 
                 </div>
               );
@@ -960,73 +1005,99 @@ export function LiveTvView({
                     </div>
                   </div>
 
-                  {/* Program 1: Currently Airing Active Container dynamically chosen by West African Time */}
-                  <div
-                    onClick={() => handleTuneIntoChannel(channel, `Now showing: ${activeProg.title}`)}
-                    className="relative w-[230px] sm:w-[260px] flex-shrink-0 h-[88px] sm:h-[92px] rounded-lg bg-[#164377] hover:bg-[#1f5799] border border-blue-400/30 hover:border-[#00a8e1] p-3 flex flex-col justify-between transition-all duration-200 ease-out cursor-pointer shadow-md hover:shadow-2xl hover:shadow-[#00a8e1]/40 hover:scale-[1.08] hover:z-30 origin-center group/card overflow-hidden"
-                    title={`${activeProg.title} (Live Now: ${activeProg.timeSlot})`}
-                  >
-                    <div className="w-full h-full flex flex-col justify-between">
-                      {/* Time left header + live badge */}
-                      <div className="text-xs sm:text-[13px] font-semibold text-blue-200 flex items-center justify-between">
-                        <span className="text-[#00a8e1] font-bold flex items-center gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                          {activeProg.timeLeft}
-                        </span>
-                        <span className="text-[10px] font-bold text-[#00a8e1] uppercase tracking-wider opacity-0 group-hover/card:opacity-100 transition-opacity flex items-center gap-1">
-                          <span>Tune In</span>
-                          <Play className="w-2.5 h-2.5 fill-current" />
-                        </span>
-                      </div>
-
-                      {/* Program title + red progress bar */}
-                      <div>
-                        <h4 className="text-sm sm:text-[15px] font-extrabold text-white truncate leading-tight">
-                          {activeProg.title}
-                        </h4>
-
-                        {/* Red underline progress bar calculated from elapsed WAT */}
-                        <div className="w-full bg-neutral-800/80 h-[3px] rounded-full mt-2 overflow-hidden">
-                          <div 
-                            className="bg-red-600 h-full rounded-full transition-all duration-500" 
-                            style={{ width: `${activeProg.progressPercent}%` }} 
-                          />
+                  {/* Program 1: Currently Airing Active Container */}
+                  {channel.showSchedule === false ? (
+                    <div
+                      onClick={() => handleTuneIntoChannel(channel, `Watching live: ${channel.name}`)}
+                      className="relative w-[230px] sm:w-[260px] flex-shrink-0 h-[88px] sm:h-[92px] rounded-lg bg-[#164377] hover:bg-[#1f5799] border border-blue-400/30 hover:border-[#00a8e1] p-3 flex flex-col justify-between transition-all duration-200 ease-out cursor-pointer shadow-md hover:shadow-2xl hover:shadow-[#00a8e1]/40 hover:scale-[1.08] hover:z-30 origin-center group/card overflow-hidden"
+                      title={`Watch Live: ${channel.name}`}
+                    >
+                      <div className="w-full h-full flex flex-col justify-between">
+                        <div className="text-xs sm:text-[13px] font-semibold text-blue-200 flex items-center justify-between">
+                          <span className="text-[#00a8e1] font-bold flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                            LIVE NOW
+                          </span>
+                          <span className="text-[10px] font-bold text-[#00a8e1] uppercase tracking-wider flex items-center gap-1">
+                            <span>Watch Live</span>
+                            <Play className="w-2.5 h-2.5 fill-current" />
+                          </span>
                         </div>
+                        <h4 className="text-sm sm:text-[15px] font-extrabold text-white truncate leading-tight">
+                          {channel.name}
+                        </h4>
                       </div>
                     </div>
-                  </div>
-
-                  {/* Subsequent Program Cards for the day in chronological order (Time removed) */}
-                  {remainingPrograms.map((prog, idx) => {
-                    const widthClass = prog.durationSpan === 2
-                      ? 'w-[320px] sm:w-[360px]'
-                      : prog.durationSpan === 1.5
-                      ? 'w-[230px] sm:w-[260px]'
-                      : 'w-[165px] sm:w-[185px]';
-
-                    return (
+                  ) : (
+                    <>
                       <div
-                        key={idx}
-                        onClick={() => setSelectedUpcomingProgram({ channel, program: prog })}
-                        className={`relative ${widthClass} flex-shrink-0 h-[88px] sm:h-[92px] rounded-lg bg-[#123966] hover:bg-[#1a4f8b] border border-blue-400/20 hover:border-blue-300/70 p-3 flex flex-col justify-between transition-all duration-200 ease-out cursor-pointer shadow-md hover:shadow-2xl hover:shadow-blue-500/30 hover:scale-[1.08] hover:z-30 origin-center group/card overflow-hidden`}
-                        title={`${prog.title} (Click for upcoming details)`}
+                        onClick={() => handleTuneIntoChannel(channel, `Now showing: ${activeProg.title}`)}
+                        className="relative w-[230px] sm:w-[260px] flex-shrink-0 h-[88px] sm:h-[92px] rounded-lg bg-[#164377] hover:bg-[#1f5799] border border-blue-400/30 hover:border-[#00a8e1] p-3 flex flex-col justify-between transition-all duration-200 ease-out cursor-pointer shadow-md hover:shadow-2xl hover:shadow-[#00a8e1]/40 hover:scale-[1.08] hover:z-30 origin-center group/card overflow-hidden"
+                        title={`${activeProg.title} (Live Now: ${activeProg.timeSlot})`}
                       >
                         <div className="w-full h-full flex flex-col justify-between">
-                          <div>
-                            <div className="flex items-center justify-end text-xs sm:text-[12.5px] font-bold text-blue-200 tracking-wide mb-1">
-                              <Info className="w-3 h-3 text-amber-300 opacity-60 group-hover/card:opacity-100 transition-opacity" />
-                            </div>
-
-                            <h4 className="text-sm sm:text-[15px] font-bold text-white line-clamp-2 leading-snug group-hover/card:text-blue-100">
-                              {prog.title}
-                            </h4>
+                          {/* Time left header + live badge */}
+                          <div className="text-xs sm:text-[13px] font-semibold text-blue-200 flex items-center justify-between">
+                            <span className="text-[#00a8e1] font-bold flex items-center gap-1.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                              {activeProg.timeLeft}
+                            </span>
+                            <span className="text-[10px] font-bold text-[#00a8e1] uppercase tracking-wider opacity-0 group-hover/card:opacity-100 transition-opacity flex items-center gap-1">
+                              <span>Tune In</span>
+                              <Play className="w-2.5 h-2.5 fill-current" />
+                            </span>
                           </div>
 
-                          <div className="w-full h-[2px] bg-transparent group-hover/card:bg-amber-400/80 rounded-full transition-colors mt-auto" />
+                          {/* Program title + red progress bar */}
+                          <div>
+                            <h4 className="text-sm sm:text-[15px] font-extrabold text-white truncate leading-tight">
+                              {activeProg.title}
+                            </h4>
+
+                            {/* Red underline progress bar calculated from elapsed WAT */}
+                            <div className="w-full bg-neutral-800/80 h-[3px] rounded-full mt-2 overflow-hidden">
+                              <div 
+                                className="bg-red-600 h-full rounded-full transition-all duration-500" 
+                                style={{ width: `${activeProg.progressPercent}%` }} 
+                              />
+                            </div>
+                          </div>
                         </div>
                       </div>
-                    );
-                  })}
+
+                      {/* Subsequent Program Cards for the day in chronological order (Time removed) */}
+                      {remainingPrograms.map((prog, idx) => {
+                        const widthClass = prog.durationSpan === 2
+                          ? 'w-[320px] sm:w-[360px]'
+                          : prog.durationSpan === 1.5
+                          ? 'w-[230px] sm:w-[260px]'
+                          : 'w-[165px] sm:w-[185px]';
+
+                        return (
+                          <div
+                            key={idx}
+                            onClick={() => setSelectedUpcomingProgram({ channel, program: prog })}
+                            className={`relative ${widthClass} flex-shrink-0 h-[88px] sm:h-[92px] rounded-lg bg-[#123966] hover:bg-[#1a4f8b] border border-blue-400/20 hover:border-blue-300/70 p-3 flex flex-col justify-between transition-all duration-200 ease-out cursor-pointer shadow-md hover:shadow-2xl hover:shadow-blue-500/30 hover:scale-[1.08] hover:z-30 origin-center group/card overflow-hidden`}
+                            title={`${prog.title} (Click for upcoming details)`}
+                          >
+                            <div className="w-full h-full flex flex-col justify-between">
+                              <div>
+                                <div className="flex items-center justify-end text-xs sm:text-[12.5px] font-bold text-blue-200 tracking-wide mb-1">
+                                  <Info className="w-3 h-3 text-amber-300 opacity-60 group-hover/card:opacity-100 transition-opacity" />
+                                </div>
+
+                                <h4 className="text-sm sm:text-[15px] font-bold text-white line-clamp-2 leading-snug group-hover/card:text-blue-100">
+                                  {prog.title}
+                                </h4>
+                              </div>
+
+                              <div className="w-full h-[2px] bg-transparent group-hover/card:bg-amber-400/80 rounded-full transition-colors mt-auto" />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </>
+                  )}
 
                 </div>
               );
