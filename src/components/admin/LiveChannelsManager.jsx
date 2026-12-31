@@ -15,11 +15,15 @@ import {
   ArrowDown,
   Eye,
   EyeOff,
+  Calendar,
+  QrCode,
+  Link2,
 } from 'lucide-react';
 import {
   upsertLiveChannel,
   reorderLiveChannels,
   toggleLiveChannelActive,
+  toggleLiveChannelSchedule,
   deleteLiveChannel,
   upsertRadioStation,
   reorderRadioStations,
@@ -31,6 +35,17 @@ import {
   deleteRadioAd,
 } from '../../services/contentStore';
 import { extractYouTubeId, isValidUrlOrEmpty } from '../../utils/security';
+import { copyTextToClipboard } from '../../utils/clipboard';
+
+function slugifyStationId(value = '') {
+  return String(value || '')
+    .toLowerCase()
+    .trim()
+    .replace(/&/g, '')
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
 
 export function LiveChannelsManager({ store, onNotify }) {
   const [activeSubTab, setActiveSubTab] = useState('tv'); // 'tv' | 'radio' | 'ads'
@@ -50,6 +65,8 @@ export function LiveChannelsManager({ store, onNotify }) {
   const [deleteRadioTarget, setDeleteRadioTarget] = useState(null);
   const [radioError, setRadioError] = useState('');
   const [radioPlacement, setRadioPlacement] = useState('bottom');
+  const [radioIdManuallyEdited, setRadioIdManuallyEdited] = useState(false);
+  const [copiedRadioId, setCopiedRadioId] = useState(null);
 
   const [isAdModalOpen, setIsAdModalOpen] = useState(false);
   const [editingAd, setEditingAd] = useState(null);
@@ -69,6 +86,7 @@ export function LiveChannelsManager({ store, onNotify }) {
     logoImg: '',
     officialUrl: '',
     isActive: true,
+    showSchedule: true,
   });
 
   // Radio Station Form
@@ -103,6 +121,14 @@ export function LiveChannelsManager({ store, onNotify }) {
     dateDetail: '',
     phoneDetail: '',
     isActive: true,
+    showQrCode: true,
+    showQrLabel: true,
+    showDateDetail: true,
+    showPhoneDetail: true,
+    showProgressBar: true,
+    showHeader: true,
+    showNavigation: true,
+    autoPlay: true,
   });
 
   const handleMoveItem = (list, idx, dir, saveFn, itemLabel) => {
@@ -129,6 +155,7 @@ export function LiveChannelsManager({ store, onNotify }) {
       logoImg: '/images/channels/channelstv.png',
       officialUrl: '',
       isActive: true,
+      showSchedule: true,
     });
     setIsTvModalOpen(true);
   };
@@ -148,6 +175,7 @@ export function LiveChannelsManager({ store, onNotify }) {
       logoImg: ch.logoImg || ch.image || '',
       officialUrl: ch.officialUrl || '',
       isActive: ch.isActive !== false,
+      showSchedule: ch.showSchedule !== false,
     });
     setIsTvModalOpen(true);
   };
@@ -186,8 +214,9 @@ export function LiveChannelsManager({ store, onNotify }) {
     setEditingRadio(null);
     setRadioError('');
     setRadioPlacement('bottom');
+    setRadioIdManuallyEdited(false);
     setRadioForm({
-      id: `radio-${Date.now().toString(36)}`,
+      id: '',
       name: '',
       frequency: '99.9 FM',
       city: 'Lagos',
@@ -209,6 +238,7 @@ export function LiveChannelsManager({ store, onNotify }) {
     setEditingRadio(st);
     setRadioError('');
     setRadioPlacement('keep');
+    setRadioIdManuallyEdited(true);
     setRadioForm({
       id: st.id,
       name: st.name || '',
@@ -228,11 +258,31 @@ export function LiveChannelsManager({ store, onNotify }) {
     setIsRadioModalOpen(true);
   };
 
+  const handleCopyRadioLink = async (station) => {
+    if (!station?.id || typeof window === 'undefined') return;
+    const url = `${window.location.origin}/radio/${encodeURIComponent(station.id)}`;
+    const ok = await copyTextToClipboard(url);
+    if (ok) {
+      setCopiedRadioId(station.id);
+      setTimeout(() => setCopiedRadioId((curr) => (curr === station.id ? null : curr)), 2000);
+      if (onNotify) onNotify('success', `Copied direct link: /radio/${station.id}`);
+    }
+  };
+
   const handleSaveRadio = (e) => {
     e.preventDefault();
     setRadioError('');
     if (!radioForm.name.trim() || !radioForm.streamUrl.trim()) {
       setRadioError('Station name and audio stream URL are required.');
+      return;
+    }
+    const cleanId = slugifyStationId(radioForm.id || radioForm.name);
+    if (!cleanId) {
+      setRadioError('Please enter a valid Station ID (letters, numbers, and hyphens only).');
+      return;
+    }
+    if (!editingRadio && radioStations.some((s) => s.id.toLowerCase() === cleanId.toLowerCase())) {
+      setRadioError(`Station ID "${cleanId}" is already in use. Choose a unique ID for the route link.`);
       return;
     }
     if (!isValidUrlOrEmpty(radioForm.streamUrl, false) || !isValidUrlOrEmpty(radioForm.backupStreamUrl, false)) {
@@ -243,13 +293,14 @@ export function LiveChannelsManager({ store, onNotify }) {
     upsertRadioStation(
       {
         ...radioForm,
+        id: cleanId,
         name: radioForm.name.trim(),
         isActive: radioForm.isLive !== false,
       },
       radioPlacement
     );
     setIsRadioModalOpen(false);
-    if (onNotify) onNotify('success', `Saved radio station "${radioForm.name.trim()}"`);
+    if (onNotify) onNotify('success', `Saved radio station "${radioForm.name.trim()}" (/radio/${cleanId})`);
   };
 
   const handleOpenCreateAd = () => {
@@ -269,6 +320,14 @@ export function LiveChannelsManager({ store, onNotify }) {
       dateDetail: '',
       phoneDetail: '',
       isActive: true,
+      showQrCode: true,
+      showQrLabel: true,
+      showDateDetail: true,
+      showPhoneDetail: true,
+      showProgressBar: true,
+      showHeader: true,
+      showNavigation: true,
+      autoPlay: true,
     });
     setIsAdModalOpen(true);
   };
@@ -290,6 +349,14 @@ export function LiveChannelsManager({ store, onNotify }) {
       dateDetail: ad.dateDetail || '',
       phoneDetail: ad.phoneDetail || '',
       isActive: ad.isActive !== false,
+      showQrCode: ad.showQrCode !== false,
+      showQrLabel: ad.showQrLabel !== false,
+      showDateDetail: ad.showDateDetail !== false,
+      showPhoneDetail: ad.showPhoneDetail !== false,
+      showProgressBar: ad.showProgressBar !== false,
+      showHeader: ad.showHeader !== false,
+      showNavigation: ad.showNavigation !== false,
+      autoPlay: ad.autoPlay !== false,
     });
     setIsAdModalOpen(true);
   };
@@ -439,8 +506,13 @@ export function LiveChannelsManager({ store, onNotify }) {
                     <h4 className="font-semibold text-white text-sm mt-0.5 truncate group-hover:text-amber-400 transition-colors">
                       {ch.name}
                     </h4>
-                    <p className="text-xs text-neutral-500 font-mono truncate mt-0.5">
-                      ID: {ch.id}
+                    <p className="text-xs text-neutral-500 font-mono truncate mt-0.5 flex items-center gap-1.5">
+                      <span className="truncate">ID: {ch.id}</span>
+                      {ch.showSchedule === false && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-800 text-neutral-400 shrink-0">
+                          No Schedule
+                        </span>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -479,6 +551,30 @@ export function LiveChannelsManager({ store, onNotify }) {
                       title="Move After"
                     >
                       <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = toggleLiveChannelSchedule(ch.id);
+                        if (onNotify) {
+                          onNotify(
+                            'info',
+                            `Program schedule ${next ? 'enabled' : 'hidden'} for "${ch.name}"`
+                          );
+                        }
+                      }}
+                      className={`p-1.5 rounded-lg transition-colors ${
+                        ch.showSchedule !== false
+                          ? 'hover:bg-white/10 text-amber-400'
+                          : 'bg-white/5 hover:bg-white/10 text-neutral-500'
+                      }`}
+                      title={
+                        ch.showSchedule !== false
+                          ? 'Program Schedule ON — Click to turn OFF for this channel'
+                          : 'Program Schedule OFF — Click to turn ON for this channel'
+                      }
+                    >
+                      <Calendar className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
@@ -567,9 +663,19 @@ export function LiveChannelsManager({ store, onNotify }) {
                 </div>
 
                 <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between gap-2 text-xs">
-                  <span className="text-neutral-500 font-mono text-[11px] truncate max-w-[130px]">
-                    {st.streamUrl}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyRadioLink(st)}
+                    className="text-amber-400/90 hover:text-amber-300 font-mono text-[11px] truncate max-w-[145px] flex items-center gap-1 cursor-pointer"
+                    title={`Copy direct link: /radio/${st.id}`}
+                  >
+                    {copiedRadioId === st.id ? (
+                      <Check className="w-3 h-3 text-emerald-400 shrink-0" />
+                    ) : (
+                      <Link2 className="w-3 h-3 shrink-0" />
+                    )}
+                    <span className="truncate">/radio/{st.id}</span>
+                  </button>
 
                   <div className="flex items-center gap-0.5 shrink-0">
                     <button
@@ -662,6 +768,26 @@ export function LiveChannelsManager({ store, onNotify }) {
                     </div>
                     <h4 className="font-semibold text-white text-sm truncate">{ad.title}</h4>
                     <p className="text-xs text-neutral-400 truncate">{ad.dateDetail || ad.subtitle}</p>
+                    <div className="flex items-center gap-1.5 mt-1 flex-wrap text-[10px] font-mono">
+                      <span
+                        className={`px-1.5 py-0.5 rounded border ${
+                          ad.showQrCode !== false
+                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                            : 'bg-neutral-800 text-neutral-500 border-white/5'
+                        }`}
+                      >
+                        QR: {ad.showQrCode !== false ? 'ON' : 'OFF'}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded border ${
+                          ad.showDateDetail !== false || ad.showPhoneDetail !== false
+                            ? 'bg-blue-500/10 text-blue-300 border-blue-500/20'
+                            : 'bg-neutral-800 text-neutral-500 border-white/5'
+                        }`}
+                      >
+                        Details: {ad.showDateDetail !== false || ad.showPhoneDetail !== false ? 'ON' : 'OFF'}
+                      </span>
+                    </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-0.5 shrink-0">
@@ -862,15 +988,27 @@ export function LiveChannelsManager({ store, onNotify }) {
                 </select>
               </div>
 
-              <label className="flex items-center gap-2 text-neutral-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={tvForm.isActive}
-                  onChange={(e) => setTvForm({ ...tvForm, isActive: e.target.checked })}
-                  className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500"
-                />
-                <span>Channel visible &amp; active in Live TV Guide and On Now row</span>
-              </label>
+              <div className="space-y-2.5 bg-neutral-900/50 border border-white/10 rounded-xl p-3.5">
+                <label className="flex items-center gap-2 text-neutral-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={tvForm.isActive}
+                    onChange={(e) => setTvForm({ ...tvForm, isActive: e.target.checked })}
+                    className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500"
+                  />
+                  <span>Channel visible &amp; active in Live TV Guide and On Now row</span>
+                </label>
+
+                <label className="flex items-center gap-2 text-neutral-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={tvForm.showSchedule !== false}
+                    onChange={(e) => setTvForm({ ...tvForm, showSchedule: e.target.checked })}
+                    className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500"
+                  />
+                  <span>Show 24-hour program schedule on Live TV page (turn off if station has no schedule)</span>
+                </label>
+              </div>
 
               {tvError && (
                 <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-300 flex items-center gap-2">
@@ -926,7 +1064,15 @@ export function LiveChannelsManager({ store, onNotify }) {
                     type="text"
                     required
                     value={radioForm.name}
-                    onChange={(e) => setRadioForm({ ...radioForm, name: e.target.value })}
+                    onChange={(e) => {
+                      const nextName = e.target.value;
+                      setRadioForm((prev) => ({
+                        ...prev,
+                        name: nextName,
+                        id: !editingRadio && !radioIdManuallyEdited ? slugifyStationId(nextName) : prev.id,
+                      }));
+                    }}
+                    placeholder="e.g. Cool FM Lagos"
                     className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white focus:outline-none focus:border-amber-500"
                   />
                 </div>
@@ -939,6 +1085,35 @@ export function LiveChannelsManager({ store, onNotify }) {
                     className="w-full px-3 py-2 bg-neutral-900 border border-white/10 rounded-lg text-white font-mono focus:outline-none focus:border-amber-500"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-medium text-neutral-300 mb-1">
+                  Station ID (Direct Route Link Slug) *
+                </label>
+                <input
+                  type="text"
+                  value={radioForm.id}
+                  disabled={Boolean(editingRadio)}
+                  onChange={(e) => {
+                    setRadioIdManuallyEdited(true);
+                    const raw = e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+                    setRadioForm({ ...radioForm, id: raw });
+                  }}
+                  onBlur={() => {
+                    if (!editingRadio) {
+                      setRadioForm((prev) => ({ ...prev, id: slugifyStationId(prev.id) }));
+                    }
+                  }}
+                  placeholder="e.g. cool-fm-lagos"
+                  className="w-full px-3 py-2 bg-black/60 border border-white/10 rounded-lg text-amber-300 font-mono text-[11px] focus:outline-none focus:border-amber-500 disabled:opacity-60"
+                />
+                <p className="text-[11px] text-neutral-400 mt-1 font-mono">
+                  Direct Link Preview:{' '}
+                  <span className="text-emerald-400">
+                    /radio/{slugifyStationId(radioForm.id || radioForm.name) || 'your-station-id'}
+                  </span>
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1197,6 +1372,89 @@ export function LiveChannelsManager({ store, onNotify }) {
                       </React.Fragment>
                     ))}
                 </select>
+              </div>
+
+              {/* Feature Visibility Toggles for Radio Player Ad Stage */}
+              <div className="bg-neutral-900/70 border border-white/10 rounded-xl p-4 space-y-3">
+                <div className="text-xs font-semibold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>Ad Display &amp; Feature Toggles</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label className="flex items-center gap-2 text-neutral-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={adForm.showQrCode !== false}
+                      onChange={(e) => setAdForm({ ...adForm, showQrCode: e.target.checked })}
+                      className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500"
+                    />
+                    <span>Show QR Code</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-neutral-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={adForm.showQrLabel !== false}
+                      disabled={adForm.showQrCode === false}
+                      onChange={(e) => setAdForm({ ...adForm, showQrLabel: e.target.checked })}
+                      className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500 disabled:opacity-40"
+                    />
+                    <span>Show QR Label (&ldquo;SCAN TO&rdquo;)</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-neutral-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={adForm.showDateDetail !== false}
+                      onChange={(e) => setAdForm({ ...adForm, showDateDetail: e.target.checked })}
+                      className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500"
+                    />
+                    <span>Show Date / Time / Gate Line</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-neutral-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={adForm.showPhoneDetail !== false}
+                      onChange={(e) => setAdForm({ ...adForm, showPhoneDetail: e.target.checked })}
+                      className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500"
+                    />
+                    <span>Show Contact Phone Line</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-neutral-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={adForm.showProgressBar !== false}
+                      onChange={(e) => setAdForm({ ...adForm, showProgressBar: e.target.checked })}
+                      className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500"
+                    />
+                    <span>Show Progress Line</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-neutral-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={adForm.showHeader !== false}
+                      onChange={(e) => setAdForm({ ...adForm, showHeader: e.target.checked })}
+                      className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500"
+                    />
+                    <span>Show Top City / Label Header</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-neutral-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={adForm.showNavigation !== false}
+                      onChange={(e) => setAdForm({ ...adForm, showNavigation: e.target.checked })}
+                      className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500"
+                    />
+                    <span>Show Prev/Next Arrows &amp; Dots</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-neutral-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={adForm.autoPlay !== false}
+                      onChange={(e) => setAdForm({ ...adForm, autoPlay: e.target.checked })}
+                      className="rounded border-white/20 bg-neutral-900 text-amber-500 focus:ring-amber-500"
+                    />
+                    <span>Auto-Advance Carousel</span>
+                  </label>
+                </div>
               </div>
 
               <label className="flex items-center gap-2 text-neutral-300 cursor-pointer">
